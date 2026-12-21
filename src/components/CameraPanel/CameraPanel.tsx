@@ -1,0 +1,365 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { HandLandmarker } from "@mediapipe/tasks-vision";
+import { Camera, CameraOff, Eye, EyeOff, LoaderCircle, ShieldCheck, SwitchCamera, TriangleExclamationPoint } from "lucide-react";
+import { HAND_CONNECTIONS } from "@/features/recognition/connections";
+import { loadHandLandmarker } from "@/features/recognition/landmarker";
+import type { Pt3 } from "@/features/recognition/features";
+import { Button } from "@/components/ui/primitives";
+
+export interface DetectedHand {
+  landmarks: Pt3[];
+  handedness: "Left" | "Right";
+  score: number;
+}
+export interface FrameResult {
+  hands: DetectedHand[];
+  aspect: number;
+  inferenceMs: number;
+}
+
+export type CameraStatus = "idle" | "requesting" | "loading-model" | "running" | "denied" | "no-camera" | "in-use" | "unsupported" | "error";
+
+const SAMPLE_INTERVAL_MS = 66; // ~15 processed frames per second is plenty for static handshapes
+
+// Frames are read from the <video> element in memory, passed to the local
+// model, and discarded. Nothing is recorded, stored or uploaded.
+export function CameraPanel({
+  onFrame,
+  onStatus,
+  highlight,
+  overlay,
+  videoRef: externalVideoRef,
+}: {
+  onFrame: (r: FrameResult | null) => void;
+  onStatus?: (s: CameraStatus) => void;
+  highlight?: "ok" | "warn" | null;
+  overlay?: ReactNode;
+  /** Receives the <video> element, so a parent can grab still frames (AI features). */
+  videoRef?: RefObject<HTMLVideoElement | null>;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  // "user" = front (selfie) camera; "environment" = back camera, for pointing the phone at a signer
+  const [facing, setFacing] = useState<"user" | "environment">("user");
+  const [cameraCount, setCameraCount] = useState(0);
+  useEffect(() => {
+    if (externalVideoRef) externalVideoRef.current = videoRef.current;
+  });
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const onFrameRef = useRef(onFrame);
+  const showLandmarksRef = useRef(true);
+  // `active` is the user's intent; the effect below owns the stream.
+  const [active, setActive] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState<CameraStatus>("idle");
+  const [errorText, setErrorText] = useState("");
+  const [mirror, setMirror] = useState(true);
+  const [showLandmarks, setShowLandmarks] = useState(true);
+  const [stats, setStats] = useState({ hands: 0, ms: 0, fps: 0 });
+  const onStatusRef = useRef(onStatus);
+
+  useEffect(() => {
+    onFrameRef.current = onFrame;
+    onStatusRef.current = onStatus;
+  }, [onFrame, onStatus]);
+  useEffect(() => {
+    showLandmarksRef.current = showLandmarks;
+    if (!showLandmarks) {
+      const c = canvasRef.current;
+      c?.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+    }
+  }, [showLandmarks]);
+  useEffect(() => {
+    onStatusRef.current?.(status);
+  }, [status]);
+
+  // Navigating away hides this route (Activity) instead of unmounting it.
+  // Reset intent so the camera stays off until the user starts it again.
+  useLayoutEffect(() => {
+    return () => {
+      setActive(false);
+      setStatus("idle");
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const video = videoRef.current!;
+    const canvas = canvasRef.current;
+    let cancelled = false;
+    let raf = 0;
+    let stream: MediaStream | null = null;
+    let landmarker: HandLandmarker | null = null;
+
+    const start = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatus("unsupported");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: facing },
+          audio: false,
+        });
+      } catch (e) {
+        if (cancelled) return;
+        const name = e instanceof DOMException ? e.name : "";
+        setStatus(name === "NotAllowedError" || name === "SecurityError" ? "denied" : name === "NotFoundError" || name === "OverconstrainedError" ? "no-camera" : name === "NotReadableError" ? "in-use" : "error");
+        setErrorText(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      if (cancelled) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      navigator.mediaDevices
+        .enumerateDevices()
+        .then((d) => !cancelled && setCameraCount(d.filter((x) => x.kind === "videoinput").length))
+        .catch(() => {});
+      setStatus("loading-model");
+      try {
+        landmarker = await loadHandLandmarker();
+      } catch (e) {
+        if (cancelled) return;
+        setStatus("error");
+        setErrorText(`The hand model failed to load (${e instanceof Error ? e.message : String(e)}). Run "npm run setup" to restore the local model files.`);
+        return;
+      }
+      if (cancelled) return;
+      setStatus("running");
+
+      let last = 0;
+      let frames = 0;
+      let msSum = 0;
+      let windowStart = performance.now();
+      const loop = () => {
+        raf = requestAnimationFrame(loop);
+        const now = performance.now();
+        if (now - last < SAMPLE_INTERVAL_MS || video.readyState < 2 || !landmarker) return;
+        last = now;
+        const t0 = performance.now();
+        const res = landmarker.detectForVideo(video, now);
+        const ms = performance.now() - t0;
+        const aspect = video.videoWidth / (video.videoHeight || 1);
+        const hands: DetectedHand[] = res.landmarks.map((lm, i) => ({
+          landmarks: lm,
+          handedness: (res.handedness[i]?.[0]?.categoryName as "Left" | "Right") ?? "Right",
+          score: res.handedness[i]?.[0]?.score ?? 0,
+        }));
+        if (showLandmarksRef.current) draw(canvas, video, hands);
+        onFrameRef.current({ hands, aspect, inferenceMs: ms });
+        frames += 1;
+        msSum += ms;
+        if (now - windowStart > 1000) {
+          setStats({ hands: hands.length, ms: msSum / frames, fps: (frames * 1000) / (now - windowStart) });
+          frames = 0;
+          msSum = 0;
+          windowStart = now;
+        }
+      };
+      raf = requestAnimationFrame(loop);
+    };
+    start();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      stream?.getTracks().forEach((t) => t.stop());
+      video.srcObject = null;
+      canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      onFrameRef.current(null);
+    };
+  }, [active, attempt, facing]);
+
+  const begin = () => {
+    setErrorText("");
+    setStatus("requesting");
+    setAttempt((a) => a + 1);
+    setActive(true);
+  };
+  const stop = () => {
+    setActive(false);
+    setStatus("idle");
+  };
+
+  const flip = () => {
+    const next = facing === "user" ? "environment" : "user";
+    setFacing(next);
+    // a selfie view reads naturally mirrored; a back-camera view does not
+    setMirror(next === "user");
+  };
+
+  const live = status === "running" || status === "loading-model";
+  const ring = highlight === "ok" ? "ring-[3px] ring-ok" : highlight === "warn" ? "ring-[3px] ring-warn" : "ring-1 ring-line";
+
+  return (
+    <section aria-label="Camera" className="overflow-hidden rounded-[14px] border border-line bg-surface">
+      <div className={`relative aspect-[4/3] w-full overflow-hidden bg-night sm:aspect-video transition-shadow duration-200 ${ring}`}>
+        <video
+          ref={videoRef}
+          muted
+          playsInline
+          aria-label="Live camera preview"
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${mirror ? "-scale-x-100" : ""} ${live ? "opacity-100" : "opacity-0"}`}
+        />
+        <canvas ref={canvasRef} aria-hidden="true" className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />
+        {status === "running" && overlay}
+        {!live && <CameraEmptyState status={status} errorText={errorText} onStart={begin} />}
+        {status === "loading-model" && (
+          <div className="absolute inset-0 flex items-center justify-center bg-night/70 animate-fade" role="status">
+            <p className="flex items-center gap-2.5 rounded-full bg-surface/95 px-4 py-2 text-sm font-semibold text-ink">
+              <LoaderCircle aria-hidden="true" size={18} className="animate-spin text-primary motion-reduce:animate-none" />
+              Loading the hand model from this computer…
+            </p>
+          </div>
+        )}
+        {live && (
+          <p className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-xs font-semibold text-white">
+            <ShieldCheck aria-hidden="true" size={14} className="text-accent-night" />
+            Processed on this device · not recorded
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3" role="status" aria-live="polite">
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className={`size-2 rounded-full ${live ? "bg-ok" : status === "idle" || status === "requesting" ? "bg-ink-3" : "bg-bad"}`} />
+            Camera <b className="font-semibold text-ink">{CAMERA_LABEL[status]}</b>
+          </span>
+          {status === "running" && (
+            <>
+              <span>
+                Hands <b className="font-semibold text-ink">{stats.hands}</b>
+              </span>
+              <span className="font-mono">
+                {stats.ms.toFixed(0)} ms · {stats.fps.toFixed(0)} fps
+              </span>
+            </>
+          )}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="ghost" icon={showLandmarks ? Eye : EyeOff} aria-pressed={showLandmarks} onClick={() => setShowLandmarks((s) => !s)}>
+            Landmarks {showLandmarks ? "on" : "off"}
+          </Button>
+          <Button size="sm" variant="ghost" aria-pressed={mirror} onClick={() => setMirror((m) => !m)}>
+            <span aria-hidden="true" className="font-mono text-base leading-none">⇋</span>
+            Mirror view {mirror ? "on" : "off"}
+          </Button>
+          {active && cameraCount > 1 && (
+            <Button size="sm" variant="ghost" icon={SwitchCamera} onClick={flip}>
+              {facing === "user" ? "Back camera" : "Front camera"}
+            </Button>
+          )}
+          {active && (
+            <Button size="sm" variant="secondary" icon={CameraOff} onClick={stop}>
+              Stop camera
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const CAMERA_LABEL: Record<CameraStatus, string> = {
+  idle: "off",
+  requesting: "waiting for permission",
+  "loading-model": "on",
+  running: "on",
+  denied: "permission denied",
+  "no-camera": "not found",
+  "in-use": "in use elsewhere",
+  unsupported: "not supported",
+  error: "error",
+};
+
+function CameraEmptyState({ status, errorText, onStart }: { status: CameraStatus; errorText: string; onStart: () => void }) {
+  const content: Partial<Record<CameraStatus, { title: string; body: string }>> = {
+    idle: { title: "Camera is off", body: "Start the camera, then hold one hand about an arm’s length away. Video is analysed on this computer and is never recorded or uploaded." },
+    requesting: { title: "Camera permission required", body: "Your browser is asking to use the camera. Choose Allow to continue." },
+    denied: {
+      title: "Camera access was blocked",
+      body: "Allow camera access for this site in the browser’s address bar or site settings, then try again. Text to Sign works without a camera.",
+    },
+    "no-camera": { title: "No camera found", body: "Connect a webcam (720p is enough) and try again." },
+    "in-use": { title: "Camera is busy", body: "Another app may be using the camera. Close it and try again." },
+    unsupported: {
+      title: "Camera not available",
+      body: "Browsers only allow the camera on a secure page. On a phone, open the app through its https:// address (see README: Use on a phone), or use a recent Chrome, Edge or Safari.",
+    },
+    error: { title: "Camera or model error", body: errorText || "The camera could not be started." },
+  };
+  const c = content[status] ?? content.idle!;
+  const isError = status !== "idle" && status !== "requesting";
+  const Icon = isError ? TriangleExclamationPoint : status === "requesting" ? LoaderCircle : Camera;
+  return (
+    <div className="absolute inset-0 flex items-center justify-center p-6 text-center animate-fade">
+      <div className="max-w-sm">
+        <span className={`mx-auto mb-4 flex size-14 items-center justify-center rounded-full ${isError ? "bg-[#3a1d1d] text-[#fca5a5]" : "bg-white/10 text-accent-night"}`}>
+          <Icon aria-hidden="true" size={26} className={status === "requesting" ? "animate-spin motion-reduce:animate-none" : ""} />
+        </span>
+        <p className="font-display text-lg font-semibold text-white">{c.title}</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-night-ink-2">{c.body}</p>
+        {status !== "requesting" && (
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <Button variant="primary" icon={Camera} onClick={onStart}>
+              {status === "idle" ? "Start camera" : "Try again"}
+            </Button>
+            {isError && (
+              <Link href="/text-to-sign" className="inline-flex h-11 items-center rounded-[var(--radius)] px-3 text-sm font-semibold text-accent-night underline-offset-4 hover:underline">
+                Use Text to Sign instead
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function draw(canvas: HTMLCanvasElement | null, video: HTMLVideoElement, hands: DetectedHand[]) {
+  if (!canvas) return;
+  const w = video.videoWidth;
+  const h = video.videoHeight;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, w, h);
+  const unit = Math.max(2, w / 320);
+  for (const hand of hands) {
+    const pts = hand.landmarks;
+    // dark halo under white bones keeps the skeleton legible on any background
+    ctx.lineCap = "round";
+    for (const [stroke, width] of [
+      ["rgba(10,20,28,0.55)", unit * 3.2],
+      ["#ffffff", unit * 1.6],
+    ] as const) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (const [a, b] of HAND_CONNECTIONS) {
+        ctx.moveTo(pts[a].x * w, pts[a].y * h);
+        ctx.lineTo(pts[b].x * w, pts[b].y * h);
+      }
+      ctx.stroke();
+    }
+    pts.forEach((p, i) => {
+      const tip = i % 4 === 0 && i > 0;
+      ctx.beginPath();
+      ctx.arc(p.x * w, p.y * h, unit * (tip ? 2.8 : 2.1), 0, Math.PI * 2);
+      ctx.fillStyle = tip ? "#14b8a6" : "#0f766e";
+      ctx.fill();
+      ctx.lineWidth = unit * 0.9;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+    });
+  }
+}

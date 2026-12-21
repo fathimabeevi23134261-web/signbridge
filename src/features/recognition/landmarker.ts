@@ -1,0 +1,64 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import type { HandLandmarker } from "@mediapipe/tasks-vision";
+
+// Loads MediaPipe Hand Landmarker from files served by this app
+// (public/mediapipe/...). Nothing is fetched from a CDN.
+
+export type ModelStatus = "idle" | "loading" | "ready" | "error";
+
+let pending: Promise<HandLandmarker> | null = null;
+let status: ModelStatus = "idle";
+const listeners = new Set<() => void>();
+function setStatus(s: ModelStatus) {
+  status = s;
+  listeners.forEach((l) => l());
+}
+
+/** Real readiness of the local hand model, for status indicators. */
+export function useModelStatus(): ModelStatus {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => status,
+    () => "idle",
+  );
+}
+
+export function loadHandLandmarker(): Promise<HandLandmarker> {
+  if (!pending) {
+    setStatus("loading");
+    pending = (async () => {
+      const { FilesetResolver, HandLandmarker } = await import("@mediapipe/tasks-vision");
+      const fileset = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
+      const make = (delegate: "GPU" | "CPU") =>
+        HandLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: "/mediapipe/models/hand_landmarker.task", delegate },
+          runningMode: "VIDEO",
+          numHands: 2,
+          minHandDetectionConfidence: 0.6,
+          minHandPresenceConfidence: 0.6,
+          minTrackingConfidence: 0.5,
+        });
+      try {
+        return await make("GPU");
+      } catch {
+        return await make("CPU");
+      }
+    })().then(
+      (lm) => {
+        setStatus("ready");
+        return lm;
+      },
+      (e) => {
+        pending = null; // allow retry
+        setStatus("error");
+        throw e;
+      },
+    );
+  }
+  return pending;
+}

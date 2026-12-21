@@ -1,0 +1,207 @@
+@import "tailwindcss";
+
+/*
+  SignBridge design system
+  ------------------------
+  Dark theme: bright teal primary on a near-black slate canvas, light ink,
+  over a dimmed liquid-metal background (see SiteBackground).
+  Contrast (WCAG AA, normal text, worst case on the lightest surface, stage):
+  ink 11.9:1, ink-3 5.3:1, primary #2DD4BF 7.6:1, ok 8.1:1, warn 8.5:1,
+  bad 5.1:1. Text on primary/bad fills uses --on-primary (#04201D), 9.2:1.
+  The accent #14B8A6 is used for non-text marks only (landmark dots, focus
+  glow, progress fill).
+*/
+:root {
+  color-scheme: dark;
+  --canvas: #0b1216;
+  --surface: #121c22;
+  --subtle: #18242c;
+  --stage: #1f2d36;
+  --line: #24333d;
+  --line-strong: #34495a;
+  --ink: #e6edf2;
+  --ink-2: #c0ccd6;
+  --ink-3: #8fa0b0;
+  --primary: #2dd4bf;
+  --primary-strong: #5eead4;
+  --primary-soft: #0f2e2c;
+  --on-primary: #04201d;
+  --accent: #14b8a6;
+  --ok: #4ade80;
+  --ok-soft: #10291a;
+  --warn: #fbbf24;
+  --warn-soft: #2e2210;
+  --bad: #f87171;
+  --bad-soft: #331616;
+  --radius: 10px;
+  /* camera stage and other always-dark surfaces */
+  --night: #070c0f;
+  --night-ink-2: #cbd5e1;
+  --accent-night: #5eead4;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-stage: var(--stage);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-night: var(--night);
+  --color-night-ink-2: var(--night-ink-2);
+  --color-accent-night: var(--accent-night);
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, monospace;
+  --radius-ui: var(--radius);
+
+  --animate-enter: enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade: fade 240ms ease-out both;
+  --animate-toast: toast 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-draw: draw 1.6s cubic-bezier(0.65, 0, 0.35, 1) both;
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  --animate-scan: scan 2.4s ease-in-out 1.2s 2 both;
+
+  @keyframes scan {
+    0% { opacity: 0; top: 12%; }
+    15% { opacity: 1; }
+    85% { opacity: 1; }
+    100% { opacity: 0; top: 88%; }
+  }
+
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes toast {
+    from { opacity: 0; transform: translateY(12px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes draw {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+}
+
+html {
+  background: var(--canvas);
+  color: var(--ink);
+  scrollbar-gutter: stable;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  /* no grey flash on tap, no double-tap zoom delay on buttons */
+  -webkit-tap-highlight-color: transparent;
+  /* clip, not hidden: hidden would make body a scroll container and break the sticky header */
+  overflow-x: clip;
+}
+
+button,
+a,
+summary,
+[role="switch"] {
+  touch-action: manipulation;
+}
+
+/* Phones: iOS zooms into any field under 16px when it gets focus. */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+td,
+dd {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+input,
+textarea {
+  caret-color: var(--primary);
+}
+
+/* Staggered entrance: children of .stagger fade up one after another. */
+.stagger > * {
+  animation: var(--animate-enter);
+}
+.stagger > *:nth-child(2) { animation-delay: 60ms; }
+.stagger > *:nth-child(3) { animation-delay: 120ms; }
+.stagger > *:nth-child(4) { animation-delay: 180ms; }
+.stagger > *:nth-child(5) { animation-delay: 240ms; }
+
+/* Static placeholder: local loads are short, so no looping shimmer. */
+.skeleton {
+  background: var(--subtle);
+  border-radius: 6px;
+}
+
+input[type="range"] {
+  accent-color: var(--primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

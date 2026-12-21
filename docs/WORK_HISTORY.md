@@ -1,0 +1,264 @@
+# SignBridge: work history
+
+A record of how this prototype was built and changed, the decisions taken along the way, and what is still left to verify.
+
+Last updated: 18 December 2026
+
+---
+
+## 1. Starting point
+
+- **Source:** `signbridge.pdf`, a 17-page spec covering the SRS, the master prompt and requirements FR-01–FR-12 and TC-01–TC-12.
+- **Goal:** a local-first Indian Sign Language (ISL) communication prototype with two flows:
+  1. **Sign to Text:** webcam → hand landmarks → text.
+  2. **Text to Sign:** typed text → 2D SVG sign animation.
+- **Fixed constraints:**
+  - No Blender, no FFmpeg, no cloud backend, no remote inference, no external translation APIs.
+  - Runs on localhost only.
+  - Data is stored in SQLite.
+  - MediaPipe provides the hand landmarks.
+  - Signs that have not been reviewed must be labelled "unverified prototype".
+
+---
+
+## 2. Phase 1: discovery and the initial build
+
+### Decisions approved by the user
+- Proceed without the Impeccable and Unslop skills, which are not installed.
+- Run the classifier in the browser, with no Python service.
+- Use Next.js route handlers in place of FastAPI.
+
+### Setting up the environment
+| Problem | Resolution |
+|---|---|
+| `winget` install of Node failed (error 1618: another install in progress) | Downloaded the portable Node v26.15.1 zip from nodejs.org, checked its SHA-256 against `SHASUMS256.txt`, extracted it to `%LOCALAPPDATA%\Programs\node-v26.15.1-win-x64` and added it to the user PATH |
+| Git | Not installed (the user interrupted that install), so the project has no repository |
+| Windows **Smart App Control** blocks native `.node` binaries (`@next/swc-win32-x64-msvc`, rolldown) | `scripts/next.mjs` falls back to `@next/swc-wasm-nodejs` plus `--webpack` by setting `NEXT_TEST_WASM_DIR` |
+| Vitest (rolldown) could not run | Tests moved to Node's built-in `node:test`, with a `tests/register.mjs` resolver hook |
+| wasm32 dev dependencies caused `EBADPLATFORM` | Removed them; the native Tailwind binaries load fine |
+| PowerShell 5.1 `Set-Content` corrupted UTF-8 text | All later edits used UTF-8-safe tools |
+
+### What was built
+- **Stack:** Next.js 16.5.3 (App Router, Cache Components), React 19.3, TypeScript, Tailwind CSS v4.
+- **Storage:** `node:sqlite` (`DatabaseSync`) writing to `data/signbridge.db` in WAL mode. Seeding never overwrites a sign's review status or notes.
+- **Recognition:**
+  - MediaPipe HandLandmarker, using model and WASM files served from `public/mediapipe/` (downloaded by `npm run setup`).
+  - Hand points are measured relative to the wrist and scaled to palm size; left hands are mirrored.
+  - Handshape rules use a geometric mean, a default threshold of 0.7 and a minimum winning margin of 0.12.
+  - An optional kNN classifier (K=5) trains on recorded samples.
+  - A stabiliser shows a result only when 7 of the last 10 frames agree.
+  - Evaluation leaves one session out at a time and reports precision, recall, F1 and a confusion matrix.
+- **Animation:** procedural SVG hands, two-segment arms that bend at the elbow, keyframe timelines and 13 curated clips (numbers 1–5, hello, thank you, good, yes, no, help, please, sorry). Every clip is **unverified**.
+- **Pages:** Home, Sign to Text, Text to Sign, Vocabulary, Evaluation, History, About.
+- **API routes:** `/api/vocabulary`, `/api/vocabulary/signs/[id]`, `/api/history`, `/api/history/[id]`, `/api/samples`, `/api/health`.
+- **Docs:** `README.md`, `docs/SRS.md`, `docs/TEST_PLAN.md`, `docs/ANIMATION_CATALOGUE.md`.
+
+### Bugs found and fixed during the build
+- A server page imported a constant from a `"use client"` module, so prerendering failed. The constant moved to `connections.ts`.
+- The "Good" (thumbs-up) handshape was rejected. The thumb-up detection was redesigned.
+- The Camera "Try again" button did nothing, because the start request was already active. An `attempt` counter fixed it.
+- Visual QA in headless Edge found and fixed:
+  - scroll arrows appearing in the nav
+  - a duplicate Start camera button
+  - an awkward resting arm
+  - the "Hello" hand overlapping the face
+  - avatar hands drawn too small
+
+### Commands run for the user
+`npm install`, `npm run setup` and `npm start` (twice).
+
+---
+
+## 3. Phase 2: premium UI/UX redesign
+
+### Required steps before starting
+- No `CLAUDE.md` exists, and the **Impeccable** and **Unslop** skills are not installed.
+- The user approved going ahead without those skills and adding `lucide-react`.
+- The user agreed that Evaluation would be linked from History, About and the footer instead of the main nav.
+
+### Design system
+- **Palette:**
+  - Primary #0F766E, background #F7F9FC, text #14232D, surface #FFFFFF, error #B91C1C.
+  - Secondary text was darkened to #5B6B80 so it passes WCAG AA.
+  - The accent #14B8A6 is used **only for non-text marks**; as text on white it fails AA contrast (about 2.5:1).
+- **Fonts:** Manrope for headings, Inter for body text, JetBrains Mono for numbers. All are served by the app itself through `next/font`.
+- **Style:** Lucide icons. No gradients and no glass effects. Every animation is CSS-only and switches off under the reduced-motion setting.
+
+### Changes by area
+| Area | Changes |
+|---|---|
+| Navigation | Home, Sign to Text, Text to Sign, Vocabulary, History and About, each with an icon and label, plus a clear current-page state; a menu button on mobile; a status pill showing the real database and hand-model state |
+| Home | Headline "Communication Without Barriers."; both main buttons; an illustration where landmarks become text and the avatar is labelled *Unverified prototype*; a "processed on this device" note; mode cards; how-it-works steps; principles. No made-up claims |
+| Sign to Text | Camera on the left, results on the right, recent results below; landmark toggle, mirror-view label, hand-position guide; nine separate states, each with its own icon and text; real confidence shown with the threshold; Speak, Copy and Clear; manual correction; settings in a collapsible panel |
+| Text to Sign | Large text box with word/character count, suggestions, Convert and Clear, and a list of skipped words; a player bar with play/pause, replay, a timeline marked per sign, speed and right/left hand; clickable sign-order markers; review badge and reference note |
+| Avatar | Visual polish only: neutral slate clothing, sleeves lighter than the body so the arms stand out. **Keyframes and movements unchanged** |
+| Vocabulary | Grid and list views, search, real category filters (Numbers, Words, Movement; no alphabet invented), review-status filter, still thumbnails, View sign button, sticky preview, review form |
+| History | Grouped by day, totals at the top, confidence bars, inline correct/wrong buttons, type filter, empty state, confirmation dialog before clearing |
+| About | Purpose, how each flow works, privacy, vocabulary, limitations, validation and prototype status, with a table of contents |
+| Shared | Toast notices (announced to screen readers), loading placeholders, button press feedback |
+
+### Files
+- **New:**
+  - `src/components/ui/toast.tsx`
+  - `src/components/SiteHeader/NavMenu.tsx`
+  - `src/components/SiteHeader/nav.ts`
+  - `src/components/SiteHeader/SystemStatus.tsx`
+- **Rewritten:**
+  - `globals.css`, `layout.tsx`
+  - `app/page.tsx`, `app/about/page.tsx`
+  - `primitives.tsx`, `SiteHeader.tsx`
+  - `CameraPanel.tsx`, `ConfidenceMeter.tsx`, `SignAnimationPlayer.tsx`
+  - `SignToText.tsx`, `TextToSign.tsx`, `VocabularyBrowser.tsx`, `HistoryView.tsx`
+- **Edited:**
+  - `landmarker.ts` (model-status tracking)
+  - `Evaluation.tsx` (new icons and colours)
+  - `Hand.tsx`, `Avatar.tsx` (colours only)
+  - the page headers
+  - `README.md`, `docs/SRS.md`
+- **Deleted:** `src/components/ui/Icon.tsx`, `src/components/SiteHeader/ActiveMarker.tsx`.
+- **Dependency added:** `lucide-react` (ISC licence).
+
+### Left unchanged (by design)
+Database schema, classifiers, thresholds, timelines, text-to-sign mapping, speech output, the corrections API and all route handlers.
+
+---
+
+## 4. Phase 3: maintenance
+
+- Switched the font for numbers from Atkinson Hyperlegible Mono to JetBrains Mono, which removes a build warning about missing font metrics.
+- Narrow-screen fixes: history rows rearrange their layout, the camera's empty state has a minimum height, and the hero label wraps.
+- Set `outputFileTracingRoot` in `next.config.ts`. This silences the "inferred workspace root" warning caused by an empty `package-lock.json` in the parent folder; that file was left in place.
+- Ran `npm start`, then switched to `npm run dev` at the user's request.
+
+---
+
+## 4b. Phase 4: ISL vocabulary expansion, Batch 1 (foundations), 19 Dec 2026
+
+Approved plan: about 79 signs across 6 batches. Decisions: no ISL reviewer yet, so every animation is built as an **unverified prototype**; INCLUDE dataset to be investigated (licence, size, access) before any download; fingerspelling stays off until all 26 letters are verified.
+
+- **Migration `001-vocabulary-capabilities`** (additive only, recorded in `schema_migrations`; a `VACUUM INTO` snapshot is written to `data/backups/` first). Adds to `sign_animations`: gloss, description, motion, hands_required, non_manual, animation_supported, recognition_class_id, reference_source, reviewed_by, reviewed_at. Adds to `gesture_classes`: motion, hands_required. Adds to `phrase_mappings`: reference_note. Applied to the live DB with all 43 history events, 5 corrections and 13 signs intact.
+- **Separate capabilities:** `recognition_supported` is derived in SQL from the linked gesture class (must exist and be enabled); it never follows from having an animation.
+- **Reviews:** marking a sign reviewed now requires a reference source or a named reviewer (`src/lib/review.ts`). A reviewed sign whose timeline later changes drops back to unverified.
+- **Categories:** alphabet, number, greeting, daily, food, emergency, emotion, family, question, common. The existing 13 clips were recategorised (keyframes unchanged).
+- **Rig:** 15 new handshapes, two new finger states, three new thumb states, side view, 4 new facial states, body locations, contact helper; new reference page `/vocabulary/handshapes`. See `docs/ANIMATION_CATALOGUE.md`.
+- **Verification:** tsc and eslint pass; 33/33 tests (15 new: migration, idempotency, backup, capability independence, review rules, geometry, contact); build passes (15 pages); visual QA of the rig page in headless Edge (fixed: thumb-touch shapes drew a bar across the palm in front view; now drawn as a ring).
+- **Note:** native SWC now loads on this PC, so `scripts/next.mjs` uses Turbopack automatically; the WASM fallback remains in place.
+
+## 4c. Phase 4: Batch 2 (word signs), 19 Dec 2026
+
+- **18 new signs** (31 total), all unverified: namaste, bye, me, you, come, go, sleep, time, phone, toilet, house, eat, drink, doctor, stop, father, baby, what. Table and authoring basis in `docs/ANIMATION_CATALOGUE.md`.
+- **Fewer than the planned ~35:** 27 candidate signs were deferred instead of guessed, following the rule that ISL accuracy outranks sign count. The emotions category has no signs yet.
+- **Migration `002-authoring-basis`** (additive, snapshot taken first): records each clip's authoring basis (legacy / iconic / recalled). Not a review.
+- **Rig additions:** `pointForward` handshape (index toward the viewer), `eyes-closed` facial state. Clips declare intended contacts, which tests check (within 6 px).
+- **Text to Sign:** 30 new words and direct synonyms (e.g. namaskar, goodbye, home, washroom). Unrelated words are never mapped.
+- **Verification:** tsc and eslint pass; 39/39 tests; build passes; visual QA of every new clip's key poses (fixed: FATHER's palm covered the eyes). Live DB still has 43 history events and 5 corrections; camera-recognisable signs unchanged at 6.
+
+## 4d. Phase 4: Batch 3 attempt, 19 Dec 2026
+
+- Searched for ISL alphabet and number references and read NIOS 230 ISL Lessons 2 and 9. They contain no letter or number charts. Lesson 2 says ISL fingerspelling resembles BSL except for vowels such as A, E, I, O, U. **No letters or numbers were authored**, to avoid substituting BSL forms. Batch 3 is on hold until an ISL chart is available.
+- **Correction from NIOS Lesson 9, Fig. 9.1:** the moustache gesture is MALE. The clip `father` was renamed to `male` (aliases male, man; "father" is now unsupported). Basis "illustrated", with the citation. The old `father` row is kept with `animation_supported = 0` (renamed signs are never deleted).
+- Verification: tsc and eslint pass; 40/40 tests; build passes; live DB still has 43 history events and 5 corrections.
+
+## 4e. Phase 4: Batch 4 (Vocabulary and Text to Sign), 19 Dec 2026
+
+- **Migration 003-unsupported-entries** (additive; backup `data/backups/signbridge-before-003-unsupported-entries-*.db`): `sign_animations.unsupported_reason` ('' when animated, else `awaiting-reference` or `retired`).
+- **Unsupported entries listed, never animated** (`UNSUPPORTED_ENTRIES` in `features/vocabulary/data.ts`, 60 rows): letters A–Z, numbers 0 and 6–9, 28 deferred words (each with its reason; BROTHER, SISTER, WHO, WHERE, WHEN noted as NIOS two-sign compounds) and the retired FATHER. Stored with `animation_supported = 0`, `authoring_basis = 'none'`. Entries with no animation cannot be reviewed (API returns 409).
+- **Counts from SQLite:** `vocabularySummary()` in `lib/db.ts` (totals and per category) feeds `/api/vocabulary`, the Vocabulary stats strip, the home page line and the About stats (streamed inside `<Suspense>`, as required by Cache Components).
+- **Vocabulary page:** stats strip; A–Z browsing index that counts *animated* entries per letter, with dashed "–" letters where nothing is animated and a note that it is not the fingerspelling alphabet; category select (all 10 categories, animated/unsupported counts); availability filter (All / Animated / Camera / Unsupported); review filter; sort by category (animated first) or A–Z; separate review, animation and camera badges; detail viewer with the player (0.25×, 0.5×, 1×, replay) plus full metadata; unsupported entries show a "No animation" placeholder, the reason and what is needed.
+- **Text to Sign:** suggestions show the gloss each word maps to; the word being signed is highlighted; "Sign x/n" progress; each skipped word gets its reason from SQLite (retired, listed but awaiting a reference, or not in the vocabulary); typed single letters are never fingerspelled.
+- **Rig:** SVG transforms rounded to 3 decimals (prevents a server/client hydration mismatch).
+- Tests: `tests/batch4.test.ts` (unsupported seeding, SQL counts, review guard, browsing filters and A–Z index, skip explanations, fingerspelling stays off).
+
+## 4f. Phase 5: 3D signer and anatomical hands, 19 Dec 2026
+
+User decisions: a procedural 3D figure now, with a licensed rigged human `.glb` retargeted later; three.js as the only new dependency (no React Three Fiber); 3D first, keeping the 2D signer as a fallback.
+
+- **Anatomical fix to the 2D hand (affects every clip):** the old finger layout had the index finger on the little-finger side, which put the thumb next to the little finger. Fingers are now ordered thumb, index, middle, ring, little (`hand-poses/geometry.ts`), with a test for the order.
+- **Kinematics** (`animation/three/kinematics.ts`, pure and unit-tested):
+  - Fingers have abduction, MCP, PIP and DIP joints. The thumb has radial abduction, palmar abduction, MCP and IP. All joints are clamped to anatomical limits.
+  - Each 2D handshape is translated into joint angles.
+  - Touch shapes (O, pinch, flat O) are solved so the thumb pad meets the fingertip.
+  - Two-bone arm IK; the elbow hint changes with hand height.
+  - Torso, neck and head are modelled as collision shapes.
+- **Pose** (`animation/three/pose3d.ts`):
+  - Depth comes from a heuristic, because the 2D clips have none.
+  - Hands are pushed out of the body on every frame.
+  - At contact keys, wrist flex and forearm turn are solved so the contact point touches without passing through the body.
+  - Facial parameters for all 9 states.
+- **Renderer** (`animation/three/SignerScene.ts`):
+  - Jointed hands with nails, thenar and hypothenar pads.
+  - Head with eyes, lids, brows and parametric lips.
+  - Soft studio lighting with shadows.
+  - Frames are drawn only when something changes.
+  - Camera presets: Front, ¾, Side, Signer's view (first person). Drag to turn; zoom buttons.
+- **Player:**
+  - 2D/3D switch, remembered in localStorage; 2D until the client knows WebGL works.
+  - Falls back to 2D with a notice if WebGL fails or the context is lost.
+  - Camera moves are instant under reduced motion.
+  - three.js is loaded only when 3D is shown.
+  - All existing controls are kept: speed, replay, scrubbing, dominant hand.
+- **Rig reference page:** interactive 3D hand viewer (any handshape, any facing, any angle).
+- **What this is not:**
+  - The figure is stylised and not photoreal.
+  - No sign became more accurate in ISL terms. The same unverified clips are shown in 3D.
+  - Depth, wrist flex and forearm turn are inferred, not taken from a reference.
+- Tests: `tests/avatar3d.test.ts`, 15 tests:
+  - Joint limits; finger order; thumb side.
+  - Touch shapes close.
+  - Palm normals for each facing and both hands.
+  - IK bone lengths.
+  - Every clip, every 40 ms: within reach and not inside the body.
+  - Contacts within 1.5 units in 3D.
+
+## 4g. Animation audit of all 91 entries, 19 Dec 2026
+
+The user asked for every vocabulary entry to have a working animation, but only "wherever verified animation data is available" and without invented gestures.
+
+- **Audit:** every database row was compared with the clip code, and each clip was sampled every 40 ms in 2D and 3D.
+  - 31 entries animate correctly. None is frozen, broken, a static image, or a copy of another word's movement.
+  - The database agrees with the code for every entry.
+  - 60 entries have no animation because no ISL reference exists in the project: A–Z, the numbers 0 and 6–9, 28 words awaiting a reference, and the retired FATHER.
+- **Decision (user):** the 60 are animated only from references the user sends. Fingerspelling stays disabled (confirmed again).
+- **Added:**
+  - `tests/animation-audit.test.ts`. Every entry must be either a moving clip or unsupported with a reason; it also checks that no two words share a movement.
+  - `docs/REFERENCES_NEEDED.md`, listing the 34 words and numbers waiting and what a usable reference looks like.
+- No animation or database row was changed.
+---
+
+## 5. Verification results (latest, 3D signer and animation audit)
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit` | Pass |
+| `npx eslint` | Pass |
+| `npm test` | 101 of 101 pass (includes the 34-test animation audit) |
+| `npm run build` | Pass: 15 pages; home and About are partially prerendered (counts stream from SQLite) |
+| API | summary 91 entries: 31 animated (all unverified), 60 unsupported (1 retired), 6 camera-recognisable; reviewing an unsupported entry returns 409; verifying without a source returns 400 |
+| Database integrity | `PRAGMA integrity_check` ok; history events preserved (43 original; 46 after QA conversions) and 5 corrections preserved; no animated row with an unsupported reason; no unsupported row verified; migrations 001–003 recorded |
+| Routes | All pages return 200 |
+| Visual QA | Vocabulary at 1440px and 390px; Text to Sign mid-playback. 3D (SwiftShader WebGL): 12 handshapes and 12 signs from front, ¾, side and first-person views; Text to Sign at 1280px and 390px; 3D hand viewer |
+
+---
+
+## 6. Still to verify by hand
+
+1. **Live webcam:** go through every recognition state: permission, model loading, no hand, detecting, recognised, low confidence, unsupported, error.
+2. **Offline run (TC-01):** disconnect the network and repeat a full demo.
+3. **Phone widths (375px):** not tested. **3D on real GPUs and phones:** only checked with software WebGL; check frame rate and drag-to-turn on a real device.
+4. **ISL content review:** all 31 animations and 5 phrases are still *Unverified prototype*. Record reviews on the Vocabulary page, citing an ISLRTC reference or an ISL-competent reviewer.
+5. **Accuracy:** record labelled sessions on the Evaluation page and report results along with the conditions they were measured in.
+
+---
+
+## 7. How to run
+
+```powershell
+npm install        # also copies the MediaPipe assets (postinstall)
+npm run setup      # re-copies the assets and downloads the hand model if it is missing
+npm run dev        # development server at http://127.0.0.1:3000
+npm run build      # production build
+npm start          # production server at http://127.0.0.1:3000
+npm test           # unit tests (node:test)
+```
+
+> On this PC Smart App Control blocks the native compiler, so the scripts use WebAssembly SWC with webpack. Builds and first page loads are slower than usual, but behaviour is the same.

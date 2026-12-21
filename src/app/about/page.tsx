@@ -1,0 +1,163 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { BookOpen, Camera, CircleCheck, Hand, ShieldCheck, TriangleExclamationPoint, Type, type LucideIcon } from "lucide-react";
+import { Suspense } from "react";
+import { PageHeader } from "@/components/ui/primitives";
+import { AboutVocabularyStats } from "@/components/VocabularyCounts";
+
+export const metadata: Metadata = { title: "About, limitations & privacy" };
+
+const SECTIONS: { id: string; title: string; icon: LucideIcon }[] = [
+  { id: "purpose", title: "Project purpose", icon: BookOpen },
+  { id: "sign-to-text", title: "How Sign to Text works", icon: Hand },
+  { id: "text-to-sign", title: "How Text to Sign works", icon: Type },
+  { id: "privacy", title: "Privacy and local processing", icon: ShieldCheck },
+  { id: "vocabulary", title: "Supported vocabulary", icon: Camera },
+  { id: "limitations", title: "Limitations", icon: TriangleExclamationPoint },
+  { id: "validation", title: "Validation and prototype status", icon: CircleCheck },
+];
+
+function Section({ id, children }: { id: string; children: React.ReactNode }) {
+  const s = SECTIONS.find((x) => x.id === id)!;
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-24 rounded-[14px] border border-line bg-surface p-6 sm:p-7">
+      <h2 id={`${id}-h`} className="flex items-center gap-3 text-xl font-semibold text-ink">
+        <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
+          <s.icon aria-hidden="true" size={18} />
+        </span>
+        {s.title}
+      </h2>
+      <div className="mt-4 space-y-3 leading-relaxed text-ink-2">{children}</div>
+    </section>
+  );
+}
+
+function Steps({ items }: { items: string[] }) {
+  return (
+    <ol className="grid gap-2 sm:grid-cols-2">
+      {items.map((t, i) => (
+        <li key={t} className="flex gap-3 rounded-[var(--radius)] bg-canvas px-3.5 py-2.5 text-sm">
+          <span className="font-mono font-semibold text-primary">{i + 1}</span>
+          <span>{t}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export default function Page() {
+  return (
+    <>
+      <PageHeader title="What SignBridge is, and what it is not">
+        A final-year Computer Science prototype that demonstrates two limited communication flows between a hearing person and a person who uses Indian Sign Language (ISL).
+      </PageHeader>
+
+      <div className="grid gap-10 lg:grid-cols-12">
+        <nav aria-label="On this page" className="hidden lg:col-span-3 lg:block">
+          <ul className="sticky top-24 space-y-1 border-l border-line">
+            {SECTIONS.map((s) => (
+              <li key={s.id}>
+                <a href={`#${s.id}`} className="-ml-px block border-l-2 border-transparent py-1.5 pl-4 text-sm font-semibold text-ink-3 hover:border-primary hover:text-ink">
+                  {s.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="space-y-5 lg:col-span-9">
+          <Section id="purpose">
+            <p>
+              SignBridge explores whether a small, honest, fully local tool can support simple exchanges: a signer shows a handshape and it appears as text; a hearing person types a word and sees it signed by an avatar. It is
+              designed for demonstration and evaluation, not for everyday interpretation.
+            </p>
+          </Section>
+
+          <Section id="sign-to-text">
+            <Steps
+              items={[
+                "The webcam frame is read in memory by the browser.",
+                "MediaPipe Hand Landmarker finds 21 points per hand, on this computer.",
+                "Points are normalised relative to the wrist and palm size.",
+                "Handshape rules, or a k-nearest-neighbour model trained on your own samples, score each sign.",
+                "A confidence threshold and a 10-frame stability check decide the result.",
+                "The text is shown, can be spoken or corrected, and is logged locally.",
+              ]}
+            />
+            <p className="text-sm">If the best score is below the threshold, or two signs score too closely, the app says “Not recognised” instead of guessing.</p>
+          </Section>
+
+          <Section id="text-to-sign">
+            <Steps
+              items={[
+                "Typed text is normalised (lower case, punctuation removed).",
+                "Curated phrases are matched first, then single words.",
+                "Each match maps to a sign clip made of keyframes.",
+                "A procedural 3D signer (three.js, rendered on this device) plays the clips in sequence, with jointed fingers and a camera you can turn. A 2D SVG signer remains as a fallback.",
+              ]}
+            />
+            <p className="text-sm">Words outside the vocabulary are reported as not available. They are never replaced by another sign.</p>
+          </Section>
+
+          <Section id="privacy">
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li>Webcam frames are analysed in memory and discarded. No video, images or audio are recorded or stored.</li>
+              <li>The hand model, its runtime and the fonts are served from this app’s own folder. No CDN or analytics is used.</li>
+              <li>
+                <b>AI assist</b> (on by default, switch on each page) sends data to Google Gemini only when you use an AI feature: your typed text, a voice recording when you press Speak, or 8 still camera frames when you press Read with AI or Check my sign. Turn it off to keep everything on this device.
+              </li>
+              <li>
+                History, corrections and training samples (numbers describing landmarks, not pictures) are stored in <code className="font-mono text-sm">data/signbridge.db</code>. You can clear them at any time.
+              </li>
+              <li>The camera switches off when you leave the Sign to Text page or press Stop.</li>
+              <li>Speech output uses the browser’s speech engine. Most system voices are local, but some browsers offer network voices; check this on the demo computer if it matters.</li>
+            </ul>
+          </Section>
+
+          <Section id="vocabulary">
+            <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {/* counts are read from the local SQLite database on each request */}
+              <Suspense fallback={[0, 1, 2, 3].map((i) => <div key={i} className="h-28 rounded-[var(--radius)] bg-canvas" aria-hidden="true" />)}>
+                <AboutVocabularyStats />
+              </Suspense>
+            </dl>
+            <p className="text-sm">
+              Browse every entry, with its review status, on the{" "}
+              <Link href="/vocabulary" className="font-semibold text-primary underline-offset-2 hover:underline">
+                Vocabulary
+              </Link>{" "}
+              page.
+            </p>
+          </Section>
+
+          <Section id="limitations">
+            <ul className="list-disc space-y-1.5 pl-5">
+              <li>It is not an interpreter and does not translate ISL conversations. It recognises isolated, preselected handshapes only.</li>
+              <li>ISL uses movement, location, facial expression and spatial grammar. The recogniser looks at a single hand’s shape and ignores all of these.</li>
+              <li>Typed English is not converted into grammatical ISL. Phrase order is not a grammatical claim.</li>
+              <li>Accuracy depends on lighting, distance, camera quality and the person signing.</li>
+              <li>The handshape labels (“One” to “Five”, “Good”) name the recogniser’s classes; they need confirmation against an ISL reference before being presented as ISL signs.</li>
+            </ul>
+          </Section>
+
+          <Section id="validation">
+            <p>
+              Sign animations are <strong className="text-ink">unverified prototype content</strong> unless the Vocabulary page marks them as reviewed, with a named reference or reviewer. The status is shown wherever a
+              sign plays.
+            </p>
+            <p>
+              Each animation should be checked against a reliable ISL source, such as the dictionary published by the Indian Sign Language Research and Training Centre (ISLRTC), or reviewed by an ISL-competent person.
+            </p>
+            <p>
+              Recognition accuracy is measured, not assumed: record labelled samples and run leave-one-session-out evaluation on the{" "}
+              <Link href="/evaluation" className="font-semibold text-primary underline-offset-2 hover:underline">
+                Evaluation
+              </Link>{" "}
+              page, which reports precision, recall, F1 and a confusion matrix.
+            </p>
+          </Section>
+        </div>
+      </div>
+    </>
+  );
+}
