@@ -2,7 +2,7 @@
 
 A record of how this prototype was built and changed, the decisions taken along the way, and what is still left to verify.
 
-Last updated: 18 December 2026
+Last updated: 21 December 2026
 
 ---
 
@@ -225,6 +225,71 @@ The user asked for every vocabulary entry to have a working animation, but only 
 - No animation or database row was changed.
 ---
 
+## 4h. Phase 6: Gemini AI assist and mobile-first UI, 21 Dec 2026
+
+### Requests
+- Make the app highly responsive, with phones as the primary device.
+- Integrate Google Gemini for speech transcription and text to sign.
+- Use AI to go beyond the limited ML vocabulary, and give beginners corrections on their signing.
+
+### Fixes before the work started
+- `npm run setup` failed: `node_modules` was missing. Ran `npm install`, whose postinstall runs the same setup script.
+- `npm run build` failed: `VocabularyBrowser.tsx:297`, two sibling JSX elements in one ternary branch. Wrapped them in a fragment.
+
+### Decisions
+- **Gemini over REST, server-side only.** Key in `.env.local` (git-ignored), template in `.env.example`. The browser never sees the key.
+- **The key is an AI Studio key.** It works with `generativelanguage.googleapis.com`, not with Vertex AI.
+- **AI is opt-in per use.** The **AI assist** switch and sign-language picker (ISL default, 10 languages) sit on every AI page. Data goes to Google only when an AI feature is used.
+- **No new curated vocabulary.** AI-made signs are stored separately (`ai_signs` table), never counted as vocabulary, and always labelled *AI-generated · unverified*.
+
+### Built
+| Feature | Where | Files |
+|---|---|---|
+| Speech to text (push to talk, 16 kHz WAV, max 30 s) | Text to Sign | `src/features/ai/recorder.ts`, `api/ai/transcribe` |
+| Any-word text to sign: curated ISL clips where they exist, Gemini orders the signs and animates the rest as rig keyframes | Text to Sign | `api/ai/text-to-sign`, `src/features/ai/ai-sign.ts` |
+| Sign reading by Gemini vision (8 frames) | Sign to Text | `api/ai/recognise` |
+| Learner coaching: watch, try, score, specific fixes; on-device handshape check for the 6 classes | new **Practice** page | `src/features/practice/Practice.tsx`, `api/ai/coach` |
+| AI-learned signs: stored, reused offline, removable when wrong | Practice → AI-learned | `api/ai/learned`, `src/lib/db.ts` |
+| Mobile: bottom tab bar, 16px fields, larger tap targets, front/back camera, PWA manifest | all pages | `MobileTabBar.tsx`, `manifest.ts`, `globals.css` |
+| HTTPS for phones on the LAN (self-signed cert via Git's OpenSSL, proxy on :3443) | `npm run phone` | `scripts/phone.mjs` |
+
+### Safety rails
+- `toClip` clamps every AI keyframe to the rig: known handshapes, facings and faces only, timing bounds.
+- Per-device rate limit on AI routes; upstream error text is never echoed to clients.
+- README privacy section and About page updated: they used to say nothing leaves the device.
+
+### Published
+- Pushed to `github.com/fathimabeevi23134261-web/signbridge` (public), commit `571c12e`.
+- Token kept in `.git/credentials`, which is local and never pushed. `data/backups/` added to `.gitignore`.
+- Temporary public test link through a Cloudflare quick tunnel (`cloudflared`, signature checked).
+
+---
+
+## 4i. Phase 6b: feedback from phone testing, 21 Dec 2026
+
+### Reported
+1. Read with AI on a phone said the signer was too far from the camera.
+2. AI should transcribe from the camera without a button; remove the button on phones.
+3. Text to Sign: the character sometimes broke the design, long text played as separate parts, and some signs did not match the text.
+
+### Causes found
+- **Signs not matching:** `gemini-2.5-flash` gives ASL forms when asked for ISL (MOTHER as a thumb on the chin, WATER as a "W" hand). `gemini-3-flash-preview` gives ISL forms (MOTHER as a nose-ring pinch). Pro models are blocked on the free-tier key.
+- **Separate parts:** the player listed each sign as a numbered chip. Number signs cut to a close-up view mid-sentence. The pause between signs was long.
+- **Design break on phones:** a long list of AI sign cards sat above the signer. The language picker was truncated.
+- **"Too far":** the phone front camera is wide-angle, and the frames were sent uncropped at 448 px.
+
+### Changes
+- **Model:** default `gemini-3-flash-preview`, falling back to `gemini-3.5-flash`, then `gemini-2.5-flash`, when a model is busy or over quota. Thinking effort is set per task (`src/lib/gemini.ts`).
+- **Prompt:** an explicit ISL-not-ASL instruction. A sign-cache version (`GEN_VERSION`) regenerates signs stored by older prompts.
+- **Arm-reach limit on AI poses:** wrists stay within reach of the shoulder and near their own side. A test confirms no curated sign is moved by the limit.
+- **Hands-free reading** (`src/features/ai/auto-reader.ts`): a segment starts when hands appear and ends when they drop, pause or after ~3 s. It sends up to 8 frames cropped to the hands and face (`framing.ts`). Repeats are dropped. With AI reading on, the on-device recogniser no longer adds to the transcript.
+- **Button:** "Read with AI" is desktop-only, shown when automatic reading is unticked.
+- **Player:** a subtitle sentence with the current word highlighted. The gap between signs went from 380 to 260 ms. Number signs stay in the half-body view inside sentences (`src/animation/view.ts`). Viewer settings fold behind one button on phones.
+- **Text to Sign layout:** signer directly under the input on phones. Per-sign details are folded. Limits raised to 500 characters and 40 signs.
+- **Pushed:** commit `4ad67ed`.
+
+---
+
 ## 5. Verification results (latest, 3D signer and animation audit)
 
 | Check | Result |
@@ -244,9 +309,10 @@ The user asked for every vocabulary entry to have a working animation, but only 
 
 1. **Live webcam:** go through every recognition state: permission, model loading, no hand, detecting, recognised, low confidence, unsupported, error.
 2. **Offline run (TC-01):** disconnect the network and repeat a full demo.
-3. **Phone widths (375px):** not tested. **3D on real GPUs and phones:** only checked with software WebGL; check frame rate and drag-to-turn on a real device.
+3. **Phones:** layout checked only in phone-size headless screenshots; the camera features (automatic AI reading, coaching, front/back camera) have not been tried on a real phone. **3D on real GPUs and phones:** only checked with software WebGL; check frame rate and drag-to-turn on a real device.
 4. **ISL content review:** all 31 animations and 5 phrases are still *Unverified prototype*. Record reviews on the Vocabulary page, citing an ISLRTC reference or an ISL-competent reviewer.
-5. **Accuracy:** record labelled sessions on the Evaluation page and report results along with the conditions they were measured in.
+5. **AI signs:** every AI-generated sign is unverified; check them against the ISLRTC dictionary or a fluent signer, and remove wrong ones in Practice → AI-learned.
+6. **Accuracy:** record labelled sessions on the Evaluation page and report results along with the conditions they were measured in.
 
 ---
 
@@ -259,6 +325,7 @@ npm run dev        # development server at http://127.0.0.1:3000
 npm run build      # production build
 npm start          # production server at http://127.0.0.1:3000
 npm test           # unit tests (node:test)
+npm run phone      # HTTPS for phones on the same Wi-Fi: https://<PC-IP>:3443
 ```
 
 > On this PC Smart App Control blocks the native compiler, so the scripts use WebAssembly SWC with webpack. Builds and first page loads are slower than usual, but behaviour is the same.
