@@ -33,6 +33,8 @@ import { Stabiliser, type StableState } from "./stabiliser";
 import { AiBar } from "@/features/ai/components";
 import { ai, useAiReady } from "@/features/ai/client";
 import { CaptureOverlay, useFrameCapture } from "@/features/ai/capture";
+import { useAutoSignReader } from "@/features/ai/auto-reader";
+import { growBox, type Box } from "@/features/ai/framing";
 import type { AiRecognition } from "@/features/ai/types";
 
 const LABEL: Record<string, string> = { ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])), [NONE_LABEL]: "Not a supported sign" };
@@ -99,7 +101,10 @@ export function SignToText() {
   const [missedLabel, setMissedLabel] = useState("");
   const speechOk = useSpeechSupported();
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const capture = useFrameCapture(videoRef);
+  // where the hands were recently (normalised), used to crop frames sent to AI
+  const recentBox = useRef<{ box: Box | null; at: number }>({ box: null, at: 0 });
+  const getBox = useCallback(() => recentBox.current.box, []);
+  const capture = useFrameCapture(videoRef, getBox);
   const { ready: aiReady, settings: aiSettings } = useAiReady();
   const [aiResult, setAiResult] = useState<AiRecognition | null>(null);
   const [aiError, setAiError] = useState("");
@@ -132,8 +137,44 @@ export function SignToText() {
     knnRef.current = knnSet;
   }, [knnSet]);
 
+  // hands-free AI reading (the only AI mode on phones)
+  const [autoAi, setAutoAi] = useState(true);
+  const autoActive = aiReady && autoAi && cam === "running";
+  const autoActiveRef = useRef(autoActive);
+  useEffect(() => {
+    autoActiveRef.current = autoActive;
+  }, [autoActive]);
+  const transcriptRef = useRef<string[]>([]);
+  useEffect(() => {
+    transcriptRef.current = transcript;
+  }, [transcript]);
+  const lastAi = useRef<{ text: string; at: number }>({ text: "", at: 0 });
+
+  const applyAiResult = useCallback((r: AiRecognition) => {
+    setAiError("");
+    if (!r.text) return;
+    // the same sign held across two segments is one sign
+    const now = Date.now();
+    if (r.text.toLowerCase() === lastAi.current.text.toLowerCase() && now - lastAi.current.at < 6000) return;
+    lastAi.current = { text: r.text, at: now };
+    setAiResult(r);
+    setTranscript((t) => [...t.slice(-19), r.text]);
+    if (settings.current.autoSpeak) speak(r.text);
+    api.logEvent({ event_type: "recognition", predicted_label: r.gloss || r.text, confidence: r.confidence, classifier: "gemini" }).catch(() => {});
+  }, []);
+
+  const auto = useAutoSignReader({
+    videoRef,
+    enabled: autoActive,
+    language: aiSettings.language,
+    context: () => transcriptRef.current.slice(-6).join(" "),
+    onResult: applyAiResult,
+    onError: setAiError,
+  });
+
   const onRecognised = useCallback((label: string, confidence: number) => {
-    setTranscript((t) => [...t.slice(-11), LABEL[label] ?? label]);
+    // with AI reading on, the transcript comes from AI only (no double entries)
+    if (!autoActiveRef.current) setTranscript((t) => [...t.slice(-19), LABEL[label] ?? label]);
     if (settings.current.autoSpeak) speak(LABEL[label] ?? label);
     const key = keyRef.current++;
     setRecent((r) => [{ key, id: null, label, confidence, at: new Date(), feedback: "pending" as const }, ...r].slice(0, 8));
@@ -146,11 +187,18 @@ export function SignToText() {
   const onFrame = useCallback(
     (r: FrameResult | null) => {
       if (!r) {
+        auto.reader.feed(null);
         stabiliser.current.reset();
         lastShown.current = null;
         setState({ kind: "no-hand" });
         setLive(null);
         return;
+      }
+      auto.reader.feed(r);
+      if (r.hands.length) {
+        const now = performance.now();
+        const prev = now - recentBox.current.at < 1500 ? recentBox.current.box : null;
+        recentBox.current = { box: growBox(prev, r.hands), at: now };
       }
       const hand = r.hands[0];
       let pred: Prediction | null = null;
@@ -176,7 +224,7 @@ export function SignToText() {
         lastShown.current = null; // the same sign shown again later counts as a new event
       }
     },
-    [onRecognised],
+    [onRecognised, auto.reader],
   );
 
   const feedback = (entry: Logged, corrected: string) => {
@@ -206,12 +254,9 @@ export function SignToText() {
     capture
       .run(async (frames) => {
         const r = await ai.recognise(frames, aiSettings.language, transcript.slice(-6).join(" "));
+        lastAi.current = { text: "", at: 0 }; // a manual read always counts
         setAiResult(r);
-        if (r.text) {
-          setTranscript((t) => [...t.slice(-11), r.text]);
-          if (settings.current.autoSpeak) speak(r.text);
-          api.logEvent({ event_type: "recognition", predicted_label: r.gloss || r.text, confidence: r.confidence, classifier: "gemini" }).catch(() => {});
-        }
+        applyAiResult(r);
       })
       .catch((e: Error) => setAiError(e.message));
   };
@@ -257,7 +302,7 @@ export function SignToText() {
 
   return (
     <div className="space-y-10">
-      <AiBar what="a burst of 8 still camera frames (only when you press Read with AI)" />
+      <AiBar what="short bursts of still camera frames, cropped to your hands and face, each time you sign" />
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
           <CameraPanel
@@ -280,13 +325,37 @@ export function SignToText() {
                     <Sparkles aria-hidden="true" size={18} className="text-primary" />
                     Any sign, read by AI
                   </h2>
-                  <p className="mt-0.5 text-sm text-ink-3">For signs beyond the six handshapes, including movement. {aiSettings.language}.</p>
+                  <p className="mt-0.5 text-sm text-ink-3">Any sign, including movement, in {aiSettings.language}. Just sign: AI reads each sign when your hands pause or drop.</p>
                 </div>
-                <Button variant="primary" size="lg" icon={Sparkles} disabled={cam !== "running" || capture.busy} onClick={readWithAi} className="w-full sm:w-auto">
-                  {capture.busy ? "Reading…" : "Read with AI"}
-                </Button>
+                {!autoAi && (
+                  <Button variant="primary" size="lg" icon={Sparkles} disabled={cam !== "running" || capture.busy} onClick={readWithAi} className="hidden lg:inline-flex">
+                    {capture.busy ? "Reading…" : "Read with AI"}
+                  </Button>
+                )}
               </div>
-              {cam !== "running" && <p className="mt-2 text-xs text-ink-3">Start the camera first.</p>}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="flex items-center gap-2 text-sm font-semibold">
+                  <span
+                    aria-hidden="true"
+                    className={`size-2.5 rounded-full ${auto.state === "recording" ? "bg-bad motion-safe:animate-pulse" : auto.state === "reading" ? "bg-primary motion-safe:animate-pulse" : auto.state === "waiting" ? "bg-ok" : "bg-ink-3"}`}
+                  />
+                  <span className="text-ink-2">
+                    {cam !== "running"
+                      ? "Start the camera to begin"
+                      : !autoAi
+                        ? "Automatic reading is off"
+                        : auto.state === "recording"
+                          ? "Watching your sign…"
+                          : auto.state === "reading"
+                            ? "AI is reading…"
+                            : "Ready: start signing"}
+                  </span>
+                </p>
+                <label className="hidden min-h-10 cursor-pointer items-center gap-2 text-sm text-ink-2 lg:flex">
+                  <input type="checkbox" checked={autoAi} onChange={(e) => setAutoAi(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+                  Read automatically
+                </label>
+              </div>
               {aiError && (
                 <div className="mt-3">
                   <Notice tone="bad" icon={CircleExclamationPoint} title="AI reading failed">
@@ -320,6 +389,12 @@ export function SignToText() {
                   )}
                   {aiResult.notes && <p className="mt-2 text-sm text-ink-3">{aiResult.notes}</p>}
                 </div>
+              )}
+              {transcript.length > 0 && (
+                <p className="mt-3 text-sm text-ink-3">
+                  <span className="font-semibold text-ink-2">So far: </span>
+                  {transcript.join(" ")}
+                </p>
               )}
             </Panel>
           )}

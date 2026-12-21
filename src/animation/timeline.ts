@@ -5,7 +5,7 @@ import type { CompiledTimeline, Ease, HandKey, ResolvedHand, ResolvedPose, SignC
 // Sequence builder + pose resolver. Pure functions: no React, easy to test.
 
 const LEAD_IN = 450; // rest -> first pose
-const GAP = 380; // transition between consecutive signs
+const GAP = 260; // transition between consecutive signs (short, so a sentence flows)
 const TAIL = 650; // last pose -> rest
 
 const ease: Record<Ease, (p: number) => number> = {

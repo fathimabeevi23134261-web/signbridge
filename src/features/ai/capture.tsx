@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { LoaderCircle } from "lucide-react";
 import { captureFrames } from "./client";
+import type { Box } from "./framing";
 
 export type CapturePhase = "idle" | "countdown" | "capturing" | "thinking";
 
@@ -13,7 +14,7 @@ export const FRAME_INTERVAL_MS = 300;
  * Countdown, then a burst of still frames from the camera, then `handle`.
  * The countdown gives a phone user time to get both hands into view.
  */
-export function useFrameCapture(videoRef: RefObject<HTMLVideoElement | null>) {
+export function useFrameCapture(videoRef: RefObject<HTMLVideoElement | null>, getBox?: () => Box | null) {
   const [phase, setPhase] = useState<CapturePhase>("idle");
   const [count, setCount] = useState(0);
   const [frame, setFrame] = useState(0);
@@ -32,7 +33,7 @@ export function useFrameCapture(videoRef: RefObject<HTMLVideoElement | null>) {
         }
         setPhase("capturing");
         setFrame(0);
-        const frames = await captureFrames(video, FRAME_COUNT, FRAME_INTERVAL_MS, 448, (i) => setFrame(i + 1));
+        const frames = await captureFrames(video, FRAME_COUNT, FRAME_INTERVAL_MS, 448, (i) => setFrame(i + 1), getBox);
         setPhase("thinking");
         await handle(frames);
       } finally {
@@ -40,7 +41,7 @@ export function useFrameCapture(videoRef: RefObject<HTMLVideoElement | null>) {
         setPhase("idle");
       }
     },
-    [videoRef],
+    [videoRef, getBox],
   );
 
   return { phase, count, frame, run, busy: phase !== "idle" };

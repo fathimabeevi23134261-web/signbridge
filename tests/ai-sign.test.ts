@@ -41,8 +41,9 @@ describe("AI sign validator", () => {
     assert.ok(clip);
     const k = clip.keyframes[0];
     assert.equal(k.t, 0);
-    assert.equal(k.right.x, 420);
-    assert.equal(k.right.y, 40);
+    // pulled back inside the right arm's reach and its side of the body
+    assert.ok(k.right.x <= 315, `x ${k.right.x}`);
+    assert.ok(Math.hypot(k.right.x - 176, k.right.y - 222) <= 166, `reach ${k.right.x},${k.right.y}`);
     assert.equal(k.right.rot, 180);
     assert.equal(k.right.shape, "flat");
     assert.equal(k.right.facing, "palm");
@@ -85,5 +86,20 @@ describe("AI sign validator", () => {
     assert.equal(slug("नमस्ते"), slug("नमस्ते"));
     assert.ok(slug("नमस्ते").length > 0);
     assert.equal(slug("***"), "sign");
+  });
+});
+
+describe("AI sign reach limit", () => {
+  it("keeps every curated wrist pose reachable (the limit never moves real signs)", async () => {
+    const { SIGN_CLIPS } = await import("@/animation/timelines/signs");
+    const { reachable } = await import("@/features/ai/ai-sign");
+    let moved = 0;
+    for (const c of SIGN_CLIPS.filter((c) => c.view === "avatar")) {
+      for (const k of c.keyframes) {
+        const p = reachable(k.right.x, k.right.y, "right");
+        if (Math.hypot(p.x - k.right.x, p.y - k.right.y) > 12) moved++;
+      }
+    }
+    assert.equal(moved, 0);
   });
 });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BookmarkCheck, CircleCheck, Eraser, Info, LoaderCircle, Play, Sparkles, TriangleExclamationPoint, Volume2 } from "lucide-react";
 import type { SignClip } from "@/animation/types";
+import { unifyViews } from "@/animation/view";
 import { AiBar, MicButton } from "@/features/ai/components";
 import { ai, useAiReady } from "@/features/ai/client";
 import type { AiTextToSign } from "@/features/ai/types";
@@ -16,7 +17,7 @@ import { EXAMPLE_INPUTS, PHRASES, WORD_ALIASES } from "../vocabulary/data";
 import { buildSkipLookup, explainSkipped } from "./explain";
 import { normalise, parseText, type Token } from "./parse";
 
-const MAX_CHARS = 200;
+const MAX_CHARS = 500;
 
 interface LookupRequest {
   text: string;
@@ -52,7 +53,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
     [aiData],
   );
   const usingAi = aiPlayable.length > 0;
-  const clips = usingAi ? aiPlayable.map((x) => x.clip) : libClips;
+  const clips = useMemo(() => unifyViews(usingAi ? aiPlayable.map((x) => x.clip) : libClips), [usingAi, aiPlayable, libClips]);
   const unsupported = req?.tokens.filter((t) => t.kind === "unsupported") ?? [];
   // which typed token each played clip belongs to, for current-word highlighting
   const clipOwner = useMemo(() => (req ? req.tokens.flatMap((t, i) => (t.kind === "sign" ? t.clipIds.filter((id) => SIGN_CLIP_MAP[id]).map(() => i) : [])) : []), [req]);
@@ -108,8 +109,8 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-12">
-      <div className="space-y-6 lg:col-span-5">
+    <div className="grid gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-x-8">
+      <div className="space-y-6 lg:col-span-5 lg:row-start-1">
         <AiBar what="your text or voice recording" />
         <Panel className="p-4 sm:p-6">
           <form
@@ -208,7 +209,19 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
             </div>
           </div>
         </Panel>
+      </div>
 
+      <div className="lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
+        <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-24">
+          {clips.length > 0 ? (
+            <SignAnimationPlayer key={`${req!.nonce}-${usingAi ? "ai" : "lib"}`} clips={clips} meta={meta} onClipChange={setPlayingClip} showDetails={clips.length === 1} />
+          ) : (
+            <EmptyStage unsupportedOnly={!!req && !aiLoading} loading={aiLoading} />
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-6 lg:col-span-5 lg:row-start-2">
         {req && (
           <section aria-labelledby="lookup-h" className="animate-enter" aria-live="polite">
             <div className="flex items-center justify-between">
@@ -241,7 +254,12 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
                     {aiSettings.language} order: <span className="font-mono font-semibold text-ink">{aiData.glossOrder}</span>
                   </p>
                 )}
-                <ol className="space-y-2" aria-label="Signs chosen by AI">
+                <details className="group rounded-[var(--radius)] border border-line bg-surface">
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-semibold text-ink">
+                    How each sign is made
+                    <span className="text-xs font-normal text-ink-3">{aiData.signs.length} signs · tap to {""}<span className="group-open:hidden">open</span><span className="hidden group-open:inline">close</span></span>
+                  </summary>
+                <ol className="space-y-2 border-t border-line p-2" aria-label="Signs chosen by AI">
                   {aiData.signs.map((s, i) => (
                     <li
                       key={i}
@@ -268,6 +286,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
                     </li>
                   ))}
                 </ol>
+                </details>
                 {aiData.notes && <p className="text-xs text-ink-3">{aiData.notes}</p>}
               </div>
             )}
@@ -344,15 +363,6 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
         )}
       </div>
 
-      <div className="lg:col-span-7">
-        <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-24">
-          {clips.length > 0 ? (
-            <SignAnimationPlayer key={`${req!.nonce}-${usingAi ? "ai" : "lib"}`} clips={clips} meta={meta} onClipChange={setPlayingClip} />
-          ) : (
-            <EmptyStage unsupportedOnly={!!req && !aiLoading} loading={aiLoading} />
-          )}
-        </div>
-      </div>
     </div>
   );
 }

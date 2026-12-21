@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { cropFor, encodeCrop, type Box } from "./framing";
 import type { AiCoaching, AiRecognition, AiStatus, AiTextToSign, AiTranscription, LearnedSign } from "./types";
 
 // Browser side of the Gemini features: settings, API calls, frame capture.
@@ -104,11 +105,21 @@ export function useAiReady(): { ready: boolean; status: AiStatus | null; setting
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Grabs `count` frames from a playing <video>, `intervalMs` apart, downscaled
- * to `width` px and JPEG-encoded. Returns base64 strings (no data: prefix).
+ * Grabs `count` frames from a playing <video>, `intervalMs` apart, JPEG-encoded.
+ * With `getBox` (recent hand position) each frame is cropped to the signer.
+ * Returns base64 strings (no data: prefix).
  */
-export async function captureFrames(video: HTMLVideoElement, count = 8, intervalMs = 300, width = 448, onFrame?: (i: number) => void): Promise<string[]> {
+export async function captureFrames(video: HTMLVideoElement, count = 8, intervalMs = 300, width = 448, onFrame?: (i: number) => void, getBox?: () => Box | null): Promise<string[]> {
   if (!video.videoWidth) throw new Error("The camera is not running.");
+  if (getBox) {
+    const frames: string[] = [];
+    for (let i = 0; i < count; i++) {
+      frames.push(encodeCrop(video, cropFor(getBox(), video.videoWidth, video.videoHeight)));
+      onFrame?.(i);
+      if (i < count - 1) await sleep(intervalMs);
+    }
+    return frames;
+  }
   const scale = Math.min(1, width / video.videoWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(video.videoWidth * scale);

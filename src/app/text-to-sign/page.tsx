@@ -8,7 +8,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Text to Sign">
-        Type a supported word or phrase to watch a 3D signer sign it (a 2D signer is available for slower devices). Words outside the curated vocabulary are flagged, never replaced with another sign.
+        Type or speak, and a signer signs it. Curated signs are used where they exist; with AI assist on, AI signs the rest and marks them as AI-generated.
       </PageHeader>
       <TextToSign />
     </>

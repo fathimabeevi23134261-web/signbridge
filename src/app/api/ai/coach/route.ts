@@ -60,7 +60,7 @@ Use simple words: the learner may know nothing about sign language. Remember the
         required: ["verdict", "score", "seenDescription", "aspects", "topTip", "encouragement"],
       },
       temperature: 0.2,
-      thinkingBudget: 1024,
+      effort: "balanced",
     });
     const clean: AiCoaching = {
       verdict: VERDICTS.includes(out.verdict) ? out.verdict : "try-again",

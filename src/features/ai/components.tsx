@@ -28,13 +28,13 @@ export function AiBar({ what }: { what: string }) {
         <Sparkles aria-hidden="true" size={16} className="text-primary" />
         AI assist
       </label>
-      <label className="flex items-center gap-2 text-sm text-ink-2">
+      <label className="flex min-w-0 basis-full items-center gap-2 text-sm text-ink-2 sm:basis-auto">
         <span className="sr-only sm:not-sr-only">Sign language</span>
         <select
           value={settings.language}
           disabled={!settings.enabled}
           onChange={(e) => setAiSettings({ language: e.target.value })}
-          className="h-10 max-w-[14rem] rounded-[var(--radius)] border border-line-strong bg-canvas px-2.5 text-sm font-semibold text-ink disabled:opacity-50"
+          className="h-11 w-full min-w-0 rounded-[var(--radius)] sm:h-10 sm:w-auto sm:max-w-[16rem] border border-line-strong bg-canvas px-2.5 text-sm font-semibold text-ink disabled:opacity-50"
         >
           {Object.entries(status?.languages ?? { ISL: "Indian Sign Language (ISL)" }).map(([k, v]) => (
             <option key={k} value={k}>

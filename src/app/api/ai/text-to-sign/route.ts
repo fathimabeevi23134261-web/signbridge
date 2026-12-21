@@ -1,6 +1,6 @@
 import { SIGN_CLIP_MAP, SIGN_CLIPS } from "@/animation/timelines/signs";
 import type { SignClip } from "@/animation/types";
-import { KEYFRAMES_SCHEMA, rigGuide, toClip, toCompact, type AiKeyframe } from "@/features/ai/ai-sign";
+import { GEN_VERSION, KEYFRAMES_SCHEMA, rigGuide, toClip, toCompact, type AiKeyframe } from "@/features/ai/ai-sign";
 import type { AiSignItem, AiTextToSign } from "@/features/ai/types";
 import { getAiSign, getDb, jsonError, listAiSigns, saveAiSign, touchAiSign } from "@/lib/db";
 import { errorResponse, generateJson, rateLimited, readLanguage, SIGN_LANGUAGES } from "@/lib/gemini";
@@ -46,19 +46,29 @@ export async function POST(req: Request) {
   if (rateLimited(req, 15)) return jsonError("Too many requests. Wait a minute.", 429);
   const body = (await req.json().catch(() => null)) as { text?: unknown; language?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
-  if (!text || text.length > 300) return jsonError("Enter 1 to 300 characters.");
+  if (!text || text.length > 500) return jsonError("Enter 1 to 500 characters.");
   const language = readLanguage(body?.language);
   const db = getDb();
 
   // The curated library is ISL: offer it to the model only for ISL.
   const library = language === "ISL" ? SIGN_CLIPS.map((c) => `${c.id} = ${c.gloss} (${c.label}): ${c.description}`).join("\n") : "";
-  const learned = listAiSigns(db, language, 300).map((r) => r.gloss);
+  // only signs made with the current generator count as learned
+  const learned = listAiSigns(db, language, 300)
+    .filter((r) => (JSON.parse(r.clip_json) as SignClip).genVersion === GEN_VERSION)
+    .map((r) => r.gloss);
   const examples = EXAMPLE_IDS.map((id) => SIGN_CLIP_MAP[id])
     .filter(Boolean)
     .map((c) => JSON.stringify(toCompact(c)))
     .join("\n");
 
-  const system = `You are an expert, fluent signer and sign-language teacher for ${SIGN_LANGUAGES[language]}. You convert English (or any spoken-language) text into a sequence of signs in that sign language, and you describe and animate each sign for a 2D avatar.
+  const nativeNote =
+    language === "ISL"
+      ? `ISL is NOT ASL. Use the ISL forms taught by ISLRTC (Indian Sign Language Research and Training Centre) and used by Deaf people in India. Never use an ASL initialised sign (for example a "W" hand for WATER or a thumb-on-chin for MOTHER): ISL has its own signs, often based on Indian gestures and culture (for example MOTHER is a pinch at the side of the nose, for a nose ring). ISL fingerspelling is two-handed.`
+      : `Use the native ${SIGN_LANGUAGES[language]} forms, not ASL forms, unless the language really shares them.`;
+
+  const system = `You are an expert, fluent Deaf signer and sign-language teacher for ${SIGN_LANGUAGES[language]}. You convert English (or any spoken-language) text into a sequence of signs in that sign language, and you describe and animate each sign for a 2D avatar.
+
+${nativeNote}
 
 Rules:
 1. Reorder and drop words to follow ${language} grammar (for example topic-comment order, no articles or copulas where the language omits them). Give the result as glossOrder, in upper-case glosses.
@@ -79,22 +89,22 @@ ALREADY LEARNED: ${learned.length ? learned.join(", ") : "(none)"}`;
 
   let out: { glossOrder: string; notes: string; signs: GeminiSign[] };
   try {
-    out = await generateJson({ system, parts: [{ text: `Text: ${text}` }], schema: SCHEMA, temperature: 0.2 });
+    out = await generateJson({ system, parts: [{ text: `Text: ${text}` }], schema: SCHEMA, temperature: 0.2, effort: "balanced" });
   } catch (e) {
     return errorResponse(e);
   }
 
-  const signs: AiSignItem[] = (Array.isArray(out.signs) ? out.signs : []).slice(0, 24).map((s) => {
+  const signs: AiSignItem[] = (Array.isArray(out.signs) ? out.signs : []).slice(0, 40).map((s) => {
     const gloss = String(s.gloss || s.word || "").toUpperCase().trim().slice(0, 40);
     const base = { word: String(s.word ?? "").slice(0, 60), gloss, description: String(s.description ?? "").slice(0, 400), confidence: (["high", "medium", "low"] as const).includes(s.confidence) ? s.confidence : "low" };
     if (language === "ISL" && s.libraryId && SIGN_CLIP_MAP[s.libraryId]) {
       return { ...base, source: "library", clipId: s.libraryId, description: SIGN_CLIP_MAP[s.libraryId].description };
     }
     const cached = gloss ? getAiSign(db, language, gloss) : undefined;
-    if (cached) {
+    const cachedClip = cached ? (JSON.parse(cached.clip_json) as SignClip) : undefined;
+    if (cachedClip && cachedClip.genVersion === GEN_VERSION) {
       touchAiSign(db, language, gloss);
-      const clip = JSON.parse(cached.clip_json) as SignClip;
-      return { ...base, source: "learned", clip, description: clip.description || base.description };
+      return { ...base, source: "learned", clip: cachedClip, description: cachedClip.description || base.description };
     }
     const clip = toClip({ gloss, word: base.word, description: base.description, language, keyframes: s.keyframes });
     if (!clip) return { ...base, source: "missing" };

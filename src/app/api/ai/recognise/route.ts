@@ -5,7 +5,7 @@ import { errorResponse, generateJson, rateLimited, readFrames, readLanguage, SIG
 // Sign to text with Gemini vision: a short burst of camera frames (in order)
 // is read as one sign or a short signed phrase.
 export async function POST(req: Request) {
-  if (rateLimited(req)) return jsonError("Too many requests. Wait a minute.", 429);
+  if (rateLimited(req, 40)) return jsonError("Too many requests. Wait a minute.", 429);
   const body = (await req.json().catch(() => null)) as { frames?: unknown; language?: unknown; context?: unknown } | null;
   const frames = readFrames(body?.frames, 10);
   if (!frames) return jsonError("Send 1 to 10 JPEG frames.");
@@ -20,7 +20,8 @@ export async function POST(req: Request) {
 - confidence: 0 to 1. Be honest: static frames lose movement, so lower it when the movement is ambiguous.
 - alternatives: up to 3 other likely readings.
 - handsVisible: false if no hands are clearly visible.
-- notes: short advice if the frames are unclear (lighting, framing, hands out of view), else "".`,
+- notes: short advice if the frames are unclear (lighting, hands out of view), else "". The frames are cropped close around the signer's hands and face: do not complain that the person is too far or too close.
+- If "Conversation so far" ends with the same sign these frames show (a sign still being held), return an empty text.`,
       parts: [
         ...frames.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } })),
         { text: context ? `Conversation so far: ${context}\nWhat was signed in these frames?` : "What was signed in these frames?" },
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
         required: ["text", "gloss", "confidence", "alternatives", "handsVisible", "notes"],
       },
       temperature: 0.1,
-      thinkingBudget: 512,
+      effort: "balanced",
     });
     const clean: AiRecognition = {
       text: String(out.text ?? "").slice(0, 200),

@@ -8,7 +8,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Sign to Text">
-        Show one of six supported handshapes to the camera. The result appears once it has been stable for about two-thirds of a second.
+        Sign to the camera. With AI assist on, any sign is read automatically; without it, six handshapes are recognised on this device.
       </PageHeader>
       <SignToText />
     </>

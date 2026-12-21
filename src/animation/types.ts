@@ -118,6 +118,8 @@ export interface SignClip {
    * - ai-generated: written by Gemini at runtime (never part of the curated library)
    */
   authoringBasis: "legacy" | "iconic" | "recalled" | "illustrated" | "ai-generated";
+  /** For ai-generated clips: generator version, so outdated stored signs are regenerated. */
+  genVersion?: number;
   /** Citation for the published source an "illustrated" clip follows. */
   sourceNote?: string;
   /** Intended contacts, checked by tests: a point on the right hand touches a body location or a point on the left hand. */

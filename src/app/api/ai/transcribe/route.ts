@@ -24,7 +24,7 @@ export async function POST(req: Request) {
         required: ["text", "spokenLanguage"],
       },
       temperature: 0,
-      thinkingBudget: 0,
+      effort: "fast",
     });
     return Response.json({ text: String(out.text ?? "").slice(0, 1000), spokenLanguage: String(out.spokenLanguage ?? "") } satisfies AiTranscription);
   } catch (e) {

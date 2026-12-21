@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pause, Play, RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
+import { Pause, Play, RotateCcw, Settings2, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { Rig, STAGE } from "@/animation/avatar/Avatar";
 import { resolvePose3d, sampleTrail3d } from "@/animation/three/pose3d";
 import type { CameraPreset } from "@/animation/three/SignerScene";
@@ -78,6 +78,8 @@ export function SignAnimationPlayer({
   const [mode, setMode, webglSupported] = useAvatarMode();
   const [glError, setGlError] = useState<string | null>(null);
   const [preset, setPreset] = useState<CameraPreset>("front");
+  // phones: viewer settings are folded away behind one button
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const avatarApi = useRef<Avatar3DApi | null>(null);
   const use3d = mode === "3d" && !glError;
   const onGlError = useCallback((m: string) => setGlError(m), []);
@@ -277,6 +279,16 @@ export function SignAnimationPlayer({
             )}
             {secs(time)} / {secs(tl.duration)}
           </span>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((o) => !o)}
+            aria-expanded={settingsOpen}
+            aria-label="Viewer settings"
+            className={`ml-auto inline-flex size-11 items-center justify-center rounded-full transition-colors sm:hidden ${settingsOpen ? "bg-primary-soft text-primary" : "text-ink-2 hover:bg-subtle"}`}
+          >
+            <Settings2 aria-hidden="true" size={19} />
+          </button>
+          <div className={`${settingsOpen ? "flex" : "hidden"} w-full flex-wrap items-center gap-2 sm:flex sm:w-auto`}>
           <SegmentedControl
             size="sm"
             label="Playback speed"
@@ -298,9 +310,10 @@ export function SignAnimationPlayer({
               { value: "left", label: "Left" },
             ]}
           />
+          </div>
         </div>
         {/* signer and camera */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-3 py-2.5">
+        <div className={`${settingsOpen ? "flex" : "hidden"} flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-3 py-2.5 sm:flex`}>
           <SegmentedControl
             size="sm"
             label="Signer"
@@ -330,7 +343,7 @@ export function SignAnimationPlayer({
           )}
         </div>
       </figure>
-      <p className="mt-2 text-xs text-ink-3">
+      <p className={`${settingsOpen ? "block" : "hidden"} mt-2 text-xs text-ink-3 sm:block`}>
         {use3d ? (
           <>
             {PRESET_HELP[preset]} Drag sideways on the signer to turn it.{" "}
@@ -347,29 +360,25 @@ export function SignAnimationPlayer({
       </p>
 
       {tl.clips.length > 1 && (
-        <ol className="mt-4 flex flex-wrap gap-2" aria-label="Sign sequence">
+        <p className="mt-3 rounded-[var(--radius)] bg-surface px-3 py-2.5 text-lg leading-relaxed" aria-label="Signed sentence (tap a word to jump to it)">
           {tl.clips.map((c, i) => {
             const state = i < idx || (i === idx && ended) ? "done" : i === idx ? "current" : "next";
             return (
-              <li key={`${c.clip.id}-${i}`}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    seek(Math.max(0, c.start - 1));
-                    setPlaying(true);
-                  }}
-                  aria-current={state === "current" ? "step" : undefined}
-                  className={`flex h-9 items-center gap-2 rounded-full border px-3 text-sm font-semibold transition-colors ${
-                    state === "current" ? "border-primary bg-primary text-on-primary" : state === "done" ? "border-line bg-primary-soft text-primary" : "border-line-strong bg-surface text-ink-2 hover:border-ink-3"
-                  }`}
-                >
-                  <span className="font-mono text-xs opacity-80">{i + 1}</span>
-                  {c.clip.label}
-                </button>
-              </li>
+              <button
+                key={`${c.clip.id}-${i}`}
+                type="button"
+                onClick={() => {
+                  seek(Math.max(0, c.start - 1));
+                  setPlaying(true);
+                }}
+                aria-current={state === "current" ? "step" : undefined}
+                className={`mr-1.5 rounded px-0.5 font-semibold transition-colors ${state === "current" ? "bg-primary text-on-primary" : state === "done" ? "text-ink" : "text-ink-3 hover:text-ink"}`}
+              >
+                {c.clip.label}
+              </button>
             );
           })}
-        </ol>
+        </p>
       )}
 
       {showDetails && <div className="mt-5 grid gap-1.5 border-t border-line pt-4">

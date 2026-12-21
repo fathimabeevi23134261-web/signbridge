@@ -11,6 +11,7 @@ import { toast } from "@/components/ui/toast";
 import { AiBar } from "@/features/ai/components";
 import { ai, useAiReady } from "@/features/ai/client";
 import { CaptureOverlay, useFrameCapture } from "@/features/ai/capture";
+import { growBox, type Box } from "@/features/ai/framing";
 import type { AiCoaching, LearnedSign } from "@/features/ai/types";
 import { classifyRules } from "@/features/recognition/classifiers";
 import { analyseHand } from "@/features/recognition/features";
@@ -81,7 +82,10 @@ export function Practice() {
   const [error, setError] = useState("");
   const [replay, setReplay] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const capture = useFrameCapture(videoRef);
+  // recent hand area, so frames sent for feedback are cropped to the learner
+  const recentBox = useRef<{ box: Box | null; at: number }>({ box: null, at: 0 });
+  const getBox = useCallback(() => recentBox.current.box, []);
+  const capture = useFrameCapture(videoRef, getBox);
   const tryRef = useRef<HTMLDivElement>(null);
   // on-device handshape votes collected while frames are captured
   const votes = useRef<Map<string, number> | null>(null);
@@ -146,6 +150,11 @@ export function Practice() {
 
   const onFrame = useCallback(
     (r: FrameResult | null) => {
+      if (r?.hands.length) {
+        const now = performance.now();
+        const prev = now - recentBox.current.at < 1500 ? recentBox.current.box : null;
+        recentBox.current = { box: growBox(prev, r.hands), at: now };
+      }
       const v = votes.current;
       if (!v || !r || !target?.recognitionClass) return;
       const hand = r.hands[0];

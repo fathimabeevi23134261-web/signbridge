@@ -281,7 +281,7 @@ export function getAiSign(db: DatabaseSync, language: string, gloss: string): Ai
 }
 
 export function saveAiSign(db: DatabaseSync, language: string, gloss: string, word: string, clipJson: string) {
-  db.prepare("INSERT INTO ai_signs (language, gloss, word, clip_json) VALUES (?, ?, ?, ?) ON CONFLICT(language, gloss) DO NOTHING").run(language, gloss, word, clipJson);
+  db.prepare("INSERT INTO ai_signs (language, gloss, word, clip_json) VALUES (?, ?, ?, ?) ON CONFLICT(language, gloss) DO UPDATE SET word = excluded.word, clip_json = excluded.clip_json, uses = 1, created_at = datetime('now')").run(language, gloss, word, clipJson);
 }
 
 export function touchAiSign(db: DatabaseSync, language: string, gloss: string) {
