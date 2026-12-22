@@ -288,6 +288,33 @@ The user asked for every vocabulary entry to have a working animation, but only 
 - **Text to Sign layout:** signer directly under the input on phones. Per-sign details are folded. Limits raised to 500 characters and 40 signs.
 - **Pushed:** commit `4ad67ed`.
 
+## 4j. Phase 6c: sharing, live subtitles and AI fixes, 22 Dec 2026
+
+### Requested
+- A link anyone can open (not only the same Wi-Fi).
+- Sign to Text: show the recognised words inside the video, bottom centre, like movie subtitles, on mobile and desktop.
+- Detection looked static and seemed not to use AI.
+- Replace the Gemini API key.
+- A taller camera on phones that still fits within the screen.
+
+### Causes found
+- **Static results:** the server log showed `HTTP 429: You exceeded your current quota` for the old key. Every AI read failed, so only the six on-device handshape classes were ever shown.
+- **Retired fallback:** `gemini-2.5-flash` now returns 404 for new users; `gemini-3.5-flash` can return 503 under load.
+
+### Changes
+- **Key:** new key in `.env.local` only (git-ignored, server-side). Checked with a direct request to `gemini-3-flash-preview`.
+- **Fallback models:** `gemini-3.5-flash`, then `gemini-3.5-flash-lite` (`.env.local`, `.env.example`, `src/lib/gemini.ts`).
+- **Subtitles in the video:** `CameraPanel` takes a `subtitle` prop, drawn at the bottom centre over the video. Sign to Text passes the last five transcript entries, with a pulsing "…" while AI is reading.
+- **AI first in the result panel:** with automatic AI reading on and a result back, the "Recognition result" panel shows the AI text, gloss, confidence and language, marked "Read by AI". The handshape recogniser shows only when AI is off or has no answer yet.
+- **Phone camera height:** the camera box is `62svh` tall on phones (at least 320 px, at most 150% of the width); desktop keeps 16:9.
+- **Text to Sign (from the previous session, committed now):** the whole typed sentence shows under the signer as a subtitle with the current word highlighted. While AI is still working nothing plays, so the sentence is not split in two. The About page limitations now describe AI assist.
+- **Sharing:** `npx cloudflared tunnel --url http://127.0.0.1:3100` gives a temporary public `https://*.trycloudflare.com` link to the running `npm run phone` server. It works only while this PC, the server and the tunnel run; the URL changes on each restart.
+
+### Verified
+- `npm run build`: pass.
+- Public link: `/sign-to-text` returns 200; `/api/ai/status` reports AI enabled.
+- Not yet tried with a real camera after these changes.
+
 ---
 
 ## 5. Verification results (latest, 3D signer and animation audit)
@@ -326,6 +353,7 @@ npm run build      # production build
 npm start          # production server at http://127.0.0.1:3000
 npm test           # unit tests (node:test)
 npm run phone      # HTTPS for phones on the same Wi-Fi: https://<PC-IP>:3443
+npx -y cloudflared tunnel --url http://127.0.0.1:3100   # temporary public link (while npm run phone runs)
 ```
 
 > On this PC Smart App Control blocks the native compiler, so the scripts use WebAssembly SWC with webpack. Builds and first page loads are slower than usual, but behaviour is the same.

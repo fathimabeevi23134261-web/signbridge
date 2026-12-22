@@ -291,6 +291,17 @@ export function SignToText() {
   const highlight = cam === "running" ? (state.kind === "recognised" ? "ok" : state.kind === "not-recognised" ? "warn" : null) : null;
   const latest = recent[0];
 
+  // Movie-style caption inside the video: the newest words, with a marker while AI reads.
+  const captionWords = transcript.slice(-5).join(" ");
+  const subtitle =
+    captionWords || (autoActive && auto.state === "reading") ? (
+      <>
+        {captionWords}
+        {autoActive && auto.state === "reading" && <span className="ml-1.5 inline-block text-white/70 motion-safe:animate-pulse">…</span>}
+      </>
+    ) : null;
+  const aiShown = autoActive && aiResult && aiResult.text;
+
   const guide =
     state.kind === "no-hand" ? (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center animate-fade" aria-hidden="true">
@@ -310,6 +321,7 @@ export function SignToText() {
             onStatus={setCam}
             highlight={highlight}
             videoRef={videoRef}
+            subtitle={subtitle}
             overlay={capture.phase !== "idle" ? <CaptureOverlay phase={capture.phase} count={capture.count} frame={capture.frame} /> : guide}
           />
           <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-3" aria-label="Positioning tips">
@@ -406,15 +418,29 @@ export function SignToText() {
               <h2 id="result-h" className="text-sm font-semibold text-ink-3">
                 Recognition result
               </h2>
-              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${chipTone[view.tone]}`}>
-                <ViewIcon aria-hidden="true" size={14} className={view.spin ? "animate-spin motion-reduce:animate-none" : ""} />
-                {view.chip}
-              </span>
+              {aiShown ? (
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${chipTone.primary}`}>
+                  <Sparkles aria-hidden="true" size={14} />
+                  Read by AI
+                </span>
+              ) : (
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${chipTone[view.tone]}`}>
+                  <ViewIcon aria-hidden="true" size={14} className={view.spin ? "animate-spin motion-reduce:animate-none" : ""} />
+                  {view.chip}
+                </span>
+              )}
             </div>
 
             {/* fixed height so the panel does not jump as states change */}
             <div aria-live="polite" aria-atomic="true" className="mt-4 flex min-h-[7.5rem] items-center gap-4">
-              {state.kind === "recognised" && cam === "running" ? (
+              {aiShown ? (
+                <div key={aiResult.text} className="animate-enter">
+                  <p className="font-display text-[2.75rem] font-semibold leading-none text-ink">{aiResult.text}</p>
+                  <p className="mt-2 text-sm text-ink-3">
+                    <span className="font-mono">{aiResult.gloss}</span> · {Math.round(aiResult.confidence * 100)}% sure · {aiSettings.language}
+                  </p>
+                </div>
+              ) : state.kind === "recognised" && cam === "running" ? (
                 <>
                   <span className="flex size-[84px] shrink-0 items-center justify-center rounded-2xl bg-ok-soft">
                     <HandGlyph gesture={state.label} size={68} />
@@ -433,7 +459,9 @@ export function SignToText() {
             </div>
 
             <div className="mt-4 min-h-[4.25rem]">
-              {cam === "running" && live ? (
+              {aiShown ? (
+                <ConfidenceMeter value={aiResult.confidence} threshold={threshold} tone={aiResult.confidence >= threshold ? "ok" : "warn"} />
+              ) : cam === "running" && live ? (
                 <ConfidenceMeter value={live.confidence} threshold={threshold} tone={state.kind === "recognised" ? "ok" : state.kind === "not-recognised" ? "warn" : "neutral"} />
               ) : (
                 <p className="text-sm text-ink-3">Confidence appears here while a hand is visible.</p>

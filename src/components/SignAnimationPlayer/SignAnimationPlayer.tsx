@@ -59,11 +59,14 @@ export function SignAnimationPlayer({
   meta,
   autoPlay = true,
   showDetails = true,
+  sentence,
   onClipChange,
 }: {
   clips: SignClip[];
   meta: Record<string, SignAnimationRow>;
   autoPlay?: boolean;
+  /** The typed sentence, word by word, each with the clip indices that sign it. Shown whole as a subtitle. */
+  sentence?: { text: string; clips: number[] }[];
   /** Show the description / basis / reference block under the player. */
   showDetails?: boolean;
   /** Called with the index of the sign currently shown. */
@@ -218,6 +221,29 @@ export function SignAnimationPlayer({
             </span>
           </figcaption>
         </div>
+
+        {/* subtitle: the whole sentence stays on screen; the words being signed are highlighted */}
+        {sentence && sentence.length > 0 && (
+          <p className="border-t border-line px-4 py-3 text-center font-display text-xl font-semibold leading-snug text-balance" aria-label="Sentence being signed">
+            {sentence.map((w, i) => {
+              const signed = w.clips.length > 0;
+              const current = signed && !ended && w.clips.includes(idx);
+              const done = signed && (ended || w.clips.every((c) => c < idx));
+              return (
+                <span key={i}>
+                  {i > 0 && " "}
+                  <span
+                    aria-current={current ? "true" : undefined}
+                    title={signed ? undefined : "No sign for this word"}
+                    className={`rounded px-1 transition-colors ${current ? "bg-primary text-on-primary" : !signed ? "text-ink-3/60" : done ? "text-ink" : "text-ink-2"}`}
+                  >
+                    {w.text}
+                  </span>
+                </span>
+              );
+            })}
+          </p>
+        )}
 
         {/* media control bar */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-3 py-2.5">

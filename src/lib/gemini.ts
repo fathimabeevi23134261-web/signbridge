@@ -16,7 +16,7 @@ export function geminiModel(): string {
 
 /** Primary model, then fallbacks used when a model is overloaded or over quota. */
 function modelChain(): string[] {
-  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.5-flash,gemini-2.5-flash")
+  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-3.5-flash,gemini-3.5-flash-lite")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);

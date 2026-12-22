@@ -15,7 +15,7 @@ import { api, useResource } from "@/lib/client-api";
 import { speak, useSpeechSupported } from "@/lib/speech";
 import { EXAMPLE_INPUTS, PHRASES, WORD_ALIASES } from "../vocabulary/data";
 import { buildSkipLookup, explainSkipped } from "./explain";
-import { normalise, parseText, type Token } from "./parse";
+import { normalise, parseText, sentenceWords, sentenceWordsFromSigns, type Token } from "./parse";
 
 const MAX_CHARS = 500;
 
@@ -53,13 +53,21 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
     [aiData],
   );
   const usingAi = aiPlayable.length > 0;
-  const clips = useMemo(() => unifyViews(usingAi ? aiPlayable.map((x) => x.clip) : libClips), [usingAi, aiPlayable, libClips]);
+  const aiLoading = Boolean(aiRes?.loading && req && aiRes.nonce === req.nonce);
+  // While AI is still working, play nothing: starting with the curated words
+  // and then restarting with the AI sequence splits the sentence in two.
+  const clips = useMemo(() => (aiLoading ? [] : unifyViews(usingAi ? aiPlayable.map((x) => x.clip) : libClips)), [aiLoading, usingAi, aiPlayable, libClips]);
+  // the whole typed sentence, each word linked to the clips that sign it
+  const sentence = useMemo(() => {
+    if (!req) return [];
+    if (usingAi) return sentenceWordsFromSigns(req.text, aiPlayable.map((x) => aiData?.signs[x.i]?.word ?? ""));
+    return sentenceWords(req.text, req.tokens, (t) => t.clipIds.filter((id) => SIGN_CLIP_MAP[id]).length);
+  }, [req, usingAi, aiPlayable, aiData]);
   const unsupported = req?.tokens.filter((t) => t.kind === "unsupported") ?? [];
   // which typed token each played clip belongs to, for current-word highlighting
   const clipOwner = useMemo(() => (req ? req.tokens.flatMap((t, i) => (t.kind === "sign" ? t.clipIds.filter((id) => SIGN_CLIP_MAP[id]).map(() => i) : [])) : []), [req]);
   const currentToken = !usingAi && clips.length ? clipOwner[playingClip] : -1;
   const currentAiSign = usingAi ? (aiPlayable[playingClip]?.i ?? -1) : -1;
-  const aiLoading = Boolean(aiRes?.loading && req && aiRes.nonce === req.nonce);
 
   // On phones the player sits below the form: bring it into view once there is something to watch.
   useEffect(() => {
@@ -214,7 +222,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
       <div className="lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
         <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-24">
           {clips.length > 0 ? (
-            <SignAnimationPlayer key={`${req!.nonce}-${usingAi ? "ai" : "lib"}`} clips={clips} meta={meta} onClipChange={setPlayingClip} showDetails={clips.length === 1} />
+            <SignAnimationPlayer key={`${req!.nonce}-${usingAi ? "ai" : "lib"}`} clips={clips} meta={meta} sentence={sentence} onClipChange={setPlayingClip} showDetails={clips.length === 1} />
           ) : (
             <EmptyStage unsupportedOnly={!!req && !aiLoading} loading={aiLoading} />
           )}

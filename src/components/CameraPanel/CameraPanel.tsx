@@ -31,12 +31,15 @@ export function CameraPanel({
   onStatus,
   highlight,
   overlay,
+  subtitle,
   videoRef: externalVideoRef,
 }: {
   onFrame: (r: FrameResult | null) => void;
   onStatus?: (s: CameraStatus) => void;
   highlight?: "ok" | "warn" | null;
   overlay?: ReactNode;
+  /** Caption shown at the bottom centre of the video, like movie subtitles. */
+  subtitle?: ReactNode;
   /** Receives the <video> element, so a parent can grab still frames (AI features). */
   videoRef?: RefObject<HTMLVideoElement | null>;
 }) {
@@ -198,7 +201,7 @@ export function CameraPanel({
 
   return (
     <section aria-label="Camera" className="overflow-hidden rounded-[14px] border border-line bg-surface">
-      <div className={`relative aspect-[4/3] w-full overflow-hidden bg-night sm:aspect-video transition-shadow duration-200 ${ring}`}>
+      <div className={`relative h-[62svh] max-h-[150vw] min-h-[320px] w-full overflow-hidden bg-night sm:h-auto sm:max-h-none sm:min-h-0 sm:aspect-video transition-shadow duration-200 ${ring}`}>
         <video
           ref={videoRef}
           muted
@@ -208,6 +211,13 @@ export function CameraPanel({
         />
         <canvas ref={canvasRef} aria-hidden="true" className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />
         {status === "running" && overlay}
+        {status === "running" && subtitle && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-4 sm:pb-6" aria-live="polite" aria-atomic="true">
+            <p className="max-w-[92%] rounded-md bg-black/70 px-3 py-1.5 text-center font-display text-xl font-semibold leading-snug text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] sm:text-2xl">
+              {subtitle}
+            </p>
+          </div>
+        )}
         {!live && <CameraEmptyState status={status} errorText={errorText} onStart={begin} />}
         {status === "loading-model" && (
           <div className="absolute inset-0 flex items-center justify-center bg-night/70 animate-fade" role="status">

@@ -132,9 +132,18 @@ export default function Page() {
 
           <Section id="limitations">
             <ul className="list-disc space-y-1.5 pl-5">
-              <li>It is not an interpreter and does not translate ISL conversations. It recognises isolated, preselected handshapes only.</li>
-              <li>ISL uses movement, location, facial expression and spatial grammar. The recogniser looks at a single hand’s shape and ignores all of these.</li>
-              <li>Typed English is not converted into grammatical ISL. Phrase order is not a grammatical claim.</li>
+              <li>It is not an interpreter and does not translate ISL conversations. It handles one sign, phrase or short sentence at a time.</li>
+              <li>
+                The built-in recogniser works on this device and recognises isolated, preselected handshapes only. It looks at a single hand’s shape and ignores movement, location, facial expression and
+                spatial grammar, all of which ISL uses.
+              </li>
+              <li>
+                <b>AI assist</b> reads a sign from camera frames taken about 0.3 s apart, so it can see some movement and both hands. Its answer is a model’s guess, not a checked reading, and it can be wrong.
+              </li>
+              <li>
+                Without AI assist, typed English is signed in typed order using the curated words and phrases, and words outside that vocabulary are skipped. This order is not ISL grammar. With AI assist, the text is reordered
+                towards ISL gloss order and missing words get AI-generated signs. No signer has checked that order or those signs.
+              </li>
               <li>Accuracy depends on lighting, distance, camera quality and the person signing.</li>
               <li>The handshape labels (“One” to “Five”, “Good”) name the recogniser’s classes; they need confirmation against an ISL reference before being presented as ISL signs.</li>
             </ul>
