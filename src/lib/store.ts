@@ -56,6 +56,15 @@ export async function correctEvent(id: number, label: string): Promise<boolean> 
   return Number(getDb().prepare("UPDATE recognition_history SET corrected_label = ? WHERE id = ?").run(label, id).changes) > 0;
 }
 
+export async function deleteEvent(id: number): Promise<boolean> {
+  if (!Number.isSafeInteger(id)) return false;
+  if (supabaseConfigured()) {
+    const rows = await supabase(`recognition_history?id=eq.${id}&select=id`, { method: "DELETE", prefer: "return=representation" });
+    return rows.length > 0;
+  }
+  return Number(getDb().prepare("DELETE FROM recognition_history WHERE id = ?").run(id).changes) > 0;
+}
+
 export async function clearHistory(): Promise<void> {
   if (supabaseConfigured()) await supabase("recognition_history?id=not.is.null", { method: "DELETE" });
   else getDb().exec("DELETE FROM recognition_history");

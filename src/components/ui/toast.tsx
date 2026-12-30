@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { CircleCheck, CircleExclamationPoint, Info, X } from "lucide-react";
 
 // Minimal toast store: short, visual, screen-reader-announced confirmations.
@@ -42,13 +44,20 @@ function ToastItem({ t }: { t: Toast }) {
   const Icon = t.tone === "ok" ? CircleCheck : t.tone === "bad" ? CircleExclamationPoint : Info;
   const color = t.tone === "ok" ? "text-success" : t.tone === "bad" ? "text-[#ffb3be]" : "text-night-ink-2";
   return (
-    <li className="pointer-events-auto flex min-w-64 max-w-sm items-start gap-3 rounded-[var(--radius)] border border-line-strong bg-night px-4 py-3 text-sm text-white shadow-[0_10px_30px_rgb(45_24_120/0.25)] animate-toast">
+    <m.li
+      layout
+      initial={{ opacity: 0, y: 16, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.95 }}
+      transition={{ type: "spring", stiffness: 420, damping: 34 }}
+      className="pointer-events-auto flex min-w-64 max-w-sm items-start gap-3 rounded-2xl border border-white/15 bg-night px-4 py-3.5 text-sm text-white shadow-raised"
+    >
       <Icon aria-hidden="true" size={18} className={`mt-0.5 shrink-0 ${color}`} />
       <span className="flex-1 leading-snug">{t.text}</span>
       <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss notification" className="-m-1 rounded p-1 text-white/70 hover:text-white">
         <X aria-hidden="true" size={16} />
       </button>
-    </li>
+    </m.li>
   );
 }
 
@@ -57,9 +66,11 @@ export function Toaster() {
   return (
     <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 lg:bottom-5 flex justify-center px-4 sm:justify-end sm:pr-6">
       <ol className="flex flex-col items-end gap-2">
-        {list.map((t) => (
-          <ToastItem key={t.id} t={t} />
-        ))}
+        <AnimatePresence initial={false}>
+          {list.map((t) => (
+            <ToastItem key={t.id} t={t} />
+          ))}
+        </AnimatePresence>
       </ol>
     </div>
   );

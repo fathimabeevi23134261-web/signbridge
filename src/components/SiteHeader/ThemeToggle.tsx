@@ -9,10 +9,11 @@ const OPTIONS: { value: Theme; label: string; icon: LucideIcon }[] = [
   { value: "system", label: "Match my device", icon: Monitor },
 ];
 
-export function ThemeToggle() {
+/** `rail`: stands upright when the side rail is folded. */
+export function ThemeToggle({ rail = false }: { rail?: boolean }) {
   const theme = useTheme();
   return (
-    <div role="group" aria-label="Theme" className="inline-flex rounded-full bg-subtle p-1">
+    <div role="group" aria-label="Theme" className={`inline-flex rounded-full bg-subtle p-1 ${rail ? "mini:flex-col" : ""}`}>
       {OPTIONS.map(({ value, label, icon: I }) => (
         <button
           key={value}

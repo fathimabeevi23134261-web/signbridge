@@ -5,6 +5,7 @@ import { SiteBackground } from "@/components/SiteBackground";
 import { Suspense } from "react";
 import { MobileTabBar, MobileTabBarStatic } from "@/components/SiteHeader/MobileTabBar";
 import { Sidebar, SiteHeader } from "@/components/SiteHeader/SiteHeader";
+import { MotionRoot } from "@/components/ui/motion";
 import { Toaster } from "@/components/ui/toast";
 import { THEME_SCRIPT } from "@/lib/theme-script";
 import "./globals.css";
@@ -28,8 +29,8 @@ export const viewport: Viewport = {
   // content can extend under notches; the tab bar pads itself with safe-area insets
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8f7ff" },
-    { media: "(prefers-color-scheme: dark)", color: "#110a28" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f7ff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0d26" },
   ],
 };
 
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full">
+        <MotionRoot>
         <SiteBackground />
         <a
           href="#main"
@@ -51,7 +53,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">
         <SiteHeader />
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 outline-none sm:px-8 sm:pt-10 lg:pb-20 lg:pt-12">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 outline-none sm:px-8 sm:pt-10 lg:pb-20">
           {children}
         </main>
         <footer className="border-t border-line pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
@@ -73,6 +75,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <MobileTabBar />
         </Suspense>
         <Toaster />
+        </MotionRoot>
       </body>
     </html>
   );

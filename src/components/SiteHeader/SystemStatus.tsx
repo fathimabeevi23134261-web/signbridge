@@ -32,7 +32,7 @@ export function SystemStatus() {
 
   return (
     <p
-      className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2"
+      className="flex w-fit items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[0.7rem] font-medium whitespace-nowrap text-ink-2"
       title={`${dbText}. ${modelText}. All processing happens on this computer.`}
     >
       <span className={`size-2 rounded-full ${dot} ${model === "loading" || db === "checking" ? "animate-pulse-dot" : ""}`} aria-hidden="true" />

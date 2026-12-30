@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { addEvent, clearHistory, correctEvent, deleteSamples, listHistory, saveAiSign, withStore } from "@/lib/store";
+import { addEvent, clearHistory, correctEvent, deleteEvent, deleteSamples, listHistory, saveAiSign, withStore } from "@/lib/store";
 
 // Supabase requests are checked against a stand-in fetch: no network.
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
@@ -51,6 +51,17 @@ describe("supabase store", () => {
     assert.equal(await correctEvent(5, "B"), false);
     assert.equal(await correctEvent(NaN, "B"), false);
     assert.equal(calls.length, 1);
+  });
+
+  it("deletes one event by id, and nothing for a malformed id", async () => {
+    reply = () => ({ body: [{ id: 5 }] });
+    assert.equal(await deleteEvent(5), true);
+    assert.equal(calls[0].method, "DELETE");
+    assert.match(calls[0].url, /recognition_history\?id=eq\.5&/);
+    reply = () => ({ body: [] });
+    assert.equal(await deleteEvent(6), false);
+    assert.equal(await deleteEvent(NaN), false);
+    assert.equal(calls.length, 2);
   });
 
   it("deletes always carry a filter, with the session escaped", async () => {

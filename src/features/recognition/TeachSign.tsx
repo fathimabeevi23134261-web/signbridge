@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { GraduationCap, Trash2, Undo2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button, Panel } from "@/components/ui/primitives";
+import { ProgressBar } from "@/components/ui/motion";
 import { createLocalStore } from "@/lib/local-store";
 import { MAX_TAUGHT, TAKES_MIN, TAKES_WANTED, type TaughtSign } from "./taught-signs";
 
@@ -31,6 +33,7 @@ export function TeachSign({
   onRemove: (word: string) => void;
 }) {
   const [word, setWord] = useState("");
+  const [removing, setRemoving] = useState<string | null>(null);
   const name = word.trim().replace(/\s+/g, " ");
   const full = signs.length >= MAX_TAUGHT;
   return (
@@ -47,6 +50,7 @@ export function TeachSign({
           <p role="status" className="mt-2 font-display text-2xl font-semibold text-ink">
             {teaching.count} of {TAKES_WANTED} recorded
           </p>
+          <ProgressBar value={teaching.count} max={TAKES_WANTED} label="Recordings" className="mt-2" />
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="sm" variant="primary" disabled={teaching.count < TAKES_MIN} onClick={onSave}>
               Save now
@@ -94,13 +98,26 @@ export function TeachSign({
           {signs.map((s) => (
             <li key={s.word} className="flex items-center gap-1 rounded-full border border-line bg-surface pl-3 text-sm font-semibold text-ink">
               {s.word}
-              <button type="button" aria-label={`Remove ${s.word}`} onClick={() => onRemove(s.word)} className="flex size-10 items-center justify-center rounded-full text-ink-3 hover:text-bad">
+              <button type="button" aria-label={`Remove ${s.word}`} onClick={() => setRemoving(s.word)} className="flex size-10 items-center justify-center rounded-full text-ink-3 hover:text-bad">
                 <Trash2 aria-hidden="true" size={15} />
               </button>
             </li>
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={removing !== null}
+        icon={Trash2}
+        title={`Remove “${removing ?? ""}”?`}
+        confirm="Remove sign"
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) onRemove(removing);
+          setRemoving(null);
+        }}
+      >
+        Your recordings of this sign are deleted from this browser. To use it again you would have to teach it again.
+      </ConfirmDialog>
     </Panel>
   );
 }

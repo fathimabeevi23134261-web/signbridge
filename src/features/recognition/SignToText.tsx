@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Camera, Check, CircleCheck, CircleDot, Copy, Ear, Eraser, Hand, LoaderCircle, ScanLine, Sparkles, TriangleExclamationPoint, CircleExclamationPoint, Volume2, VolumeX, type LucideIcon, Lightbulb, Ruler } from "lucide-react";
 import { CameraPanel, type CameraStatus, type FrameResult } from "@/components/CameraPanel/CameraPanel";
 import { ConfidenceMeter } from "@/components/RecognitionResult/ConfidenceMeter";
 import { HandGlyph } from "@/components/RecognitionResult/HandGlyph";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Badge, Button, Notice, Panel, SegmentedControl } from "@/components/ui/primitives";
 import { toast } from "@/components/ui/toast";
 import { NONE_LABEL, UNKNOWN_LABEL } from "@/lib/api-types";
@@ -15,6 +17,8 @@ import { GESTURE_CLASSES } from "@/features/vocabulary/data";
 import { classifyKnn, classifyRules, type LabelledVector, type Prediction } from "./classifiers";
 import { analyseHand, LandmarkSmoother } from "./features";
 import { Stabiliser, type StableState } from "./stabiliser";
+import { stageOf } from "./stage";
+import { StageStatus } from "./StageStatus";
 import { classifyIsl, HandSpeed, ISL_DIGITS, ISL_LETTERS, islLabel, loadIslModel, type IslModel } from "./isl-model";
 import { classifyDynamic, DYN_NONE, dynamicFeatures, DynamicSegmenter, loadDynamicModel, type DynamicModel } from "./dynamic-model";
 import { matchTaught, TAKES_WANTED, taughtId, withSign } from "./taught-signs";
@@ -110,6 +114,20 @@ const chipTone: Record<ViewState["tone"], string> = {
   bad: "bg-bad-soft text-bad",
 };
 
+/** /sign-to-text?reading=letters opens the page ready for letters, e.g. from the alphabet lesson. */
+function ReadingFromLink({ onLetters }: { onLetters: () => void }) {
+  const letters = useSearchParams().get("reading") === "letters";
+  const open = useEffectEvent(onLetters);
+  useEffect(() => {
+    if (letters) open();
+  }, [letters]);
+  return null;
+}
+
+/** How long the outcome of a moving sign stays in the status line. */
+const OUTCOME_MS = 3000;
+const HANDS_MISSING_MS = 2500;
+
 export function SignToText() {
   const [reading, setReading] = useState<Reading>("words");
   const [mode, setMode] = useState<Mode>("isl");
@@ -178,6 +196,19 @@ export function SignToText() {
   const [state, setState] = useState<StableState>({ kind: "no-hand" });
   const [live, setLive] = useState<Prediction | null>(null);
   const [cam, setCam] = useState<CameraStatus>("idle");
+  const [hands, setHands] = useState(0);
+  const [handsMissing, setHandsMissing] = useState(false);
+  const [oldOutcome, setOldOutcome] = useState(0);
+  useEffect(() => {
+    const missing = cam === "running" && hands === 0;
+    const id = window.setTimeout(() => setHandsMissing(missing), missing ? HANDS_MISSING_MS : 0);
+    return () => window.clearTimeout(id);
+  }, [cam, hands]);
+  useEffect(() => {
+    if (!dynLast) return;
+    const id = window.setTimeout(() => setOldOutcome(dynLast.key), OUTCOME_MS);
+    return () => window.clearTimeout(id);
+  }, [dynLast]);
   const [transcript, setTranscript] = useState<string[]>([]);
   const [recent, setRecent] = useState<Logged[]>([]);
   const [missedLabel, setMissedLabel] = useState("");
@@ -596,7 +627,19 @@ export function SignToText() {
   const correctionOptions = recent[0]?.dynamic ? wordOptions : classOptions;
   const view = describe(cam, state, threshold);
   const ViewIcon = view.icon;
-  const highlight = cam === "running" ? (state.kind === "recognised" ? "ok" : state.kind === "not-recognised" ? "warn" : null) : null;
+  const stage = stageOf({
+    cam,
+    reading,
+    model: reading === "words" ? (dynModel ? true : dynError ? false : null) : mode !== "isl" || islModel ? true : null,
+    hands,
+    handsMissing,
+    state: state.kind,
+    moving: state.kind === "not-recognised" && state.closest === MOVING,
+    segmenting,
+    outcome: dynLast && dynLast.key !== oldOutcome ? (dynLast.label ? "read" : "not-read") : null,
+    aiReading: auto.state === "reading" || capture.phase === "thinking",
+  });
+  const highlight = stage === "recognised" ? "ok" : stage === "unsure" ? "warn" : stage === "ready" || stage === "recognising" ? "active" : null;
   const latest = recent[0];
 
   // Movie-style caption inside the video: the newest words, with a marker while AI reads.
@@ -620,9 +663,12 @@ export function SignToText() {
     ) : null;
 
   return (
-    <div className="space-y-10">
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-7">
+    <div className="space-y-12">
+      <Suspense fallback={null}>
+        <ReadingFromLink onLetters={() => changeReading("letters")} />
+      </Suspense>
+      <div className="grid gap-6 xl:grid-cols-12 xl:grid-rows-[auto_1fr] xl:gap-y-4">
+        <div className="min-w-0 space-y-4 xl:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl
               label="What are you signing?"
@@ -638,178 +684,30 @@ export function SignToText() {
           <CameraPanel
             onFrame={onFrame}
             onStatus={setCam}
+            onHands={setHands}
+            scanning={(stage === "detecting" || stage === "recognising") && capture.phase === "idle"}
             highlight={highlight}
             videoRef={videoRef}
             subtitle={subtitle}
             overlay={capture.phase !== "idle" ? <CaptureOverlay phase={capture.phase} count={capture.count} frame={capture.frame} /> : guide}
           />
-          {reading === "words" && (
-            <TeachSign
-              signs={taught}
-              teaching={teaching}
-              cameraOn={cam === "running" && Boolean(dynModel)}
-              onStart={(word) => {
-                teachRef.current = { word, takes: [] };
-                segmenter.current.reset();
-                setAiUnsure(null);
-                showTeaching();
-              }}
-              onUndo={() => {
-                teachRef.current?.takes.pop();
-                showTeaching();
-              }}
-              onSave={saveTaught}
-              onCancel={() => {
-                teachRef.current = null;
-                showTeaching();
-              }}
-              onRemove={(word) => taughtStore.set(taughtStore.get().filter((s) => s.word !== word))}
-            />
-          )}
-          <ul className="grid gap-3 text-sm text-ink-2 sm:grid-cols-3" aria-label="Positioning tips">
-            {(
-              [
-                [Ruler, "Sit an arm’s length away, with both hands in view"],
-                [Hand, "Turn your palm to the camera, fingers up"],
-                [Lightbulb, "Use even light and a plain background"],
-              ] as const
-            ).map(([I, tip]) => (
-              <li key={tip} className="flex items-center gap-2.5 leading-snug">
-                <I aria-hidden="true" size={20} className="shrink-0 text-primary" />
-                {tip}
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap items-center gap-3 card px-4 py-3">
-            <button
-              type="button"
-              onClick={toggleAudio}
-              disabled={!speechOk}
-              aria-pressed={audio.enabled}
-              aria-keyshortcuts="A"
-              className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${audio.enabled ? "bg-primary text-on-primary" : "border border-line-strong bg-surface text-ink hover:border-primary hover:text-primary"}`}
-            >
-              {audio.enabled ? <Ear aria-hidden="true" size={18} /> : <VolumeX aria-hidden="true" size={18} />}
-              Audio mode {audio.enabled ? "on" : "off"}
-            </button>
-            <p className="text-sm text-ink-3">
-              {speechOk
-                ? audio.enabled
-                  ? "Every recognised sign is read aloud, with tones when a hand appears or leaves."
-                  : "For blind or low-vision users: hear each recognised sign spoken aloud."
-                : "Speech output is not available in this browser."}{" "}
-              <span className="whitespace-nowrap">
-                Keys: <kbd className="font-mono">A</kbd> audio · <kbd className="font-mono">T</kbd> read all · <kbd className="font-mono">R</kbd> repeat · <kbd className="font-mono">C</kbd> clear
-              </span>
-            </p>
-          </div>
-          <AiBar what="short bursts of still camera frames, cropped to your hands and face, each time you sign" />
-          {aiReady && (
-            <Panel aria-labelledby="ai-read-h" className="p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 id="ai-read-h" className="flex items-center gap-2 font-semibold text-ink">
-                    <Sparkles aria-hidden="true" size={18} className="text-primary" />
-                    AI guesses for other signs
-                  </h2>
-                  <p className="mt-0.5 text-sm text-ink-3">When this device cannot read a sign, AI suggests what it might be. It is often wrong for {aiSettings.language}, so nothing is written until you tap the right word.</p>
-                </div>
-                {!autoAi && (
-                  <Button variant="primary" size="lg" icon={Sparkles} disabled={cam !== "running" || capture.busy} onClick={readWithAi} className="hidden lg:inline-flex">
-                    {capture.busy ? "Reading…" : "Read with AI"}
-                  </Button>
-                )}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <p role="status" className="flex items-center gap-2 text-sm font-semibold">
-                  <span
-                    aria-hidden="true"
-                    className={`size-2.5 rounded-full ${auto.state === "recording" ? "bg-bad motion-safe:animate-pulse" : auto.state === "reading" ? "bg-primary motion-safe:animate-pulse" : auto.state === "waiting" ? "bg-ok" : "bg-ink-3"}`}
-                  />
-                  <span className="text-ink-2">
-                    {cam !== "running"
-                      ? "Start the camera to begin"
-                      : !autoAi
-                        ? "Automatic reading is off"
-                        : auto.state === "recording"
-                          ? "Watching your sign…"
-                          : auto.state === "reading"
-                            ? "AI is reading…"
-                            : "Ready: start signing"}
-                  </span>
-                </p>
-                <label className="hidden min-h-10 cursor-pointer items-center gap-2 text-sm text-ink-2 lg:flex">
-                  <input type="checkbox" checked={autoAi} onChange={(e) => setAutoAi(e.target.checked)} className="size-4 accent-[var(--primary)]" />
-                  Read automatically
-                </label>
-              </div>
-              {aiError && (
-                <div className="mt-3">
-                  <Notice tone="bad" icon={CircleExclamationPoint} title="AI reading failed">
-                    {aiError}
-                  </Notice>
-                </div>
-              )}
-              {aiUnsure && !capture.busy && (
-                <div className="mt-4 rounded-[var(--radius)] border border-warn/40 bg-warn-soft p-3.5 animate-fade" aria-live="polite">
-                  <p className="text-sm font-semibold text-warn">AI guess, not written yet. Was it:</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {[aiUnsure.text, ...aiUnsure.alternatives].filter((a, i, all) => a && all.indexOf(a) === i).map((a) => (
-                      <button key={a} type="button" onClick={() => acceptUnsure(a)} className="min-h-10 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-primary hover:text-primary">
-                        {a}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-ink-3">Or sign it again, a little slower, with your hand fully in view.</p>
-                </div>
-              )}
-              {aiResult && !capture.busy && (
-                <div className="mt-4 rounded-[var(--radius)] bg-subtle p-3.5 animate-fade" aria-live="polite">
-                  {aiResult.text ? (
-                    <>
-                      <p className="font-display text-3xl font-semibold text-ink">{aiResult.text}</p>
-                      <p className="mt-1 text-sm text-ink-3">
-                        <span className="font-mono">{aiResult.gloss}</span> · chosen by you
-                      </p>
-                      {aiResult.alternatives.length > 0 && (
-                        <div className="mt-3">
-                          <p className="text-sm text-ink-2">Not right? It might be:</p>
-                          <div className="mt-1.5 flex flex-wrap gap-2">
-                            {aiResult.alternatives.map((a) => (
-                              <button key={a} type="button" onClick={() => chooseAlternative(a)} className="min-h-10 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-primary hover:text-primary">
-                                {a}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <p className="font-semibold text-warn">{aiResult.handsVisible ? "No clear sign was read." : "No hands were visible."}</p>
-                  )}
-                  {aiResult.notes && <p className="mt-2 text-sm text-ink-3">{aiResult.notes}</p>}
-                </div>
-              )}
-              {transcript.length > 0 && (
-                <p className="mt-3 text-sm text-ink-3">
-                  <span className="font-semibold text-ink-2">So far: </span>
-                  {transcript.join(" ")}
-                </p>
-              )}
-            </Panel>
-          )}
+          <StageStatus
+            stage={stage}
+            reading={reading}
+            detail={stage === "recognised" ? `Read as “${reading === "words" ? (dynLast?.label ? (LABEL[dynLast.label] ?? dynLast.label) : "") : view.title}” and written to your text.` : undefined}
+          />
         </div>
 
-        <div className="space-y-6 lg:col-span-5">
+        <div className="min-w-0 space-y-6 xl:col-span-5 xl:col-start-8 xl:row-span-2 xl:row-start-1">
           <Panel aria-labelledby="transcript-h" className="p-5 sm:p-6">
             <div>
               <h2 className="text-lg font-semibold text-ink" id="transcript-h">
                 Recognised text
               </h2>
-              <p aria-labelledby="transcript-h" className="mt-2 min-h-[6.5rem] rounded-2xl bg-primary-soft px-5 py-4 font-display text-2xl leading-snug font-semibold text-ink">
+              <p aria-labelledby="transcript-h" className="mt-2 min-h-[7.5rem] rounded-2xl bg-primary-soft px-5 py-4 font-display text-[1.7rem] leading-snug font-semibold text-ink">
                 {transcript.length ? (
                   transcript.map((w, i) => (
-                    <span key={i}>
+                    <span key={i} className="animate-fade">
                       {i > 0 && <span className="text-ink-3"> · </span>}
                       {w}
                     </span>
@@ -826,7 +724,7 @@ export function SignToText() {
                   Copy
                 </Button>
                 <Button size="sm" variant="ghost" icon={Eraser} disabled={transcript.length === 0} onClick={clearAll}>
-                  Clear
+                  Clear result
                 </Button>
               </div>
               {!speechOk && <p className="mt-2 text-xs text-ink-3">Speech output is not available in this browser.</p>}
@@ -891,8 +789,9 @@ export function SignToText() {
               {dynLast && cam === "running" ? (
                 dynLast.label ? (
                   <div key={dynLast.key} className="mt-2 animate-enter">
-                    <p className="font-display text-3xl font-semibold leading-tight text-ink">{LABEL[dynLast.label] ?? dynLast.label}</p>
-                    <p className="mt-1 text-sm text-ink-3">{Math.round(dynLast.confidence * 100)}% sure · read when your hands rested</p>
+                    <p className="font-display text-[2.5rem] font-semibold leading-tight text-ink">{LABEL[dynLast.label] ?? dynLast.label}</p>
+                    <p className="mb-4 mt-1 text-sm text-ink-3">Read on this device when your hands rested</p>
+                    <ConfidenceMeter value={dynLast.confidence} threshold={DYN_MIN_CONFIDENCE} tone="ok" />
                   </div>
                 ) : (
                   <p key={dynLast.key} className="mt-2 text-sm text-ink-3 animate-fade">
@@ -1091,20 +990,180 @@ export function SignToText() {
             </div>
           </details>
         </div>
+
+        <div className="min-w-0 space-y-4 xl:col-span-7">
+          {reading === "words" && (
+            <TeachSign
+              signs={taught}
+              teaching={teaching}
+              cameraOn={cam === "running" && Boolean(dynModel)}
+              onStart={(word) => {
+                teachRef.current = { word, takes: [] };
+                segmenter.current.reset();
+                setAiUnsure(null);
+                showTeaching();
+              }}
+              onUndo={() => {
+                teachRef.current?.takes.pop();
+                showTeaching();
+              }}
+              onSave={saveTaught}
+              onCancel={() => {
+                teachRef.current = null;
+                showTeaching();
+              }}
+              onRemove={(word) => taughtStore.set(taughtStore.get().filter((s) => s.word !== word))}
+            />
+          )}
+          <ul className="grid gap-3 text-sm text-ink-2 sm:grid-cols-3" aria-label="Positioning tips">
+            {(
+              [
+                [Ruler, "Sit an arm’s length away, with both hands in view"],
+                [Hand, "Turn your palm to the camera, fingers up"],
+                [Lightbulb, "Use even light and a plain background"],
+              ] as const
+            ).map(([I, tip]) => (
+              <li key={tip} className="flex items-center gap-2.5 leading-snug">
+                <I aria-hidden="true" size={20} className="shrink-0 text-primary" />
+                {tip}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-3 card px-4 py-3">
+            <button
+              type="button"
+              onClick={toggleAudio}
+              disabled={!speechOk}
+              aria-pressed={audio.enabled}
+              aria-keyshortcuts="A"
+              className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${audio.enabled ? "bg-primary text-on-primary" : "border border-line-strong bg-surface text-ink hover:border-primary hover:text-primary"}`}
+            >
+              {audio.enabled ? <Ear aria-hidden="true" size={18} /> : <VolumeX aria-hidden="true" size={18} />}
+              Audio mode {audio.enabled ? "on" : "off"}
+            </button>
+            <p className="text-sm text-ink-3">
+              {speechOk
+                ? audio.enabled
+                  ? "Every recognised sign is read aloud, with tones when a hand appears or leaves."
+                  : "For blind or low-vision users: hear each recognised sign spoken aloud."
+                : "Speech output is not available in this browser."}{" "}
+              <span className="whitespace-nowrap">
+                Keys: <kbd className="font-mono">A</kbd> audio · <kbd className="font-mono">T</kbd> read all · <kbd className="font-mono">R</kbd> repeat · <kbd className="font-mono">C</kbd> clear
+              </span>
+            </p>
+          </div>
+          <AiBar what="short bursts of still camera frames, cropped to your hands and face, each time you sign" />
+          {aiReady && (
+            <Panel aria-labelledby="ai-read-h" className="p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 id="ai-read-h" className="flex items-center gap-2 font-semibold text-ink">
+                    <Sparkles aria-hidden="true" size={18} className="text-primary" />
+                    AI guesses for other signs
+                  </h2>
+                  <p className="mt-0.5 text-sm text-ink-3">When this device cannot read a sign, AI suggests what it might be. It is often wrong for {aiSettings.language}, so nothing is written until you tap the right word.</p>
+                </div>
+                {!autoAi && (
+                  <Button variant="primary" size="lg" icon={Sparkles} disabled={cam !== "running" || capture.busy} onClick={readWithAi} className="hidden lg:inline-flex">
+                    {capture.busy ? "Reading…" : "Read with AI"}
+                  </Button>
+                )}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="flex items-center gap-2 text-sm font-semibold">
+                  <span
+                    aria-hidden="true"
+                    className={`size-2.5 rounded-full ${auto.state === "recording" ? "bg-bad motion-safe:animate-pulse" : auto.state === "reading" ? "bg-primary motion-safe:animate-pulse" : auto.state === "waiting" ? "bg-ok" : "bg-ink-3"}`}
+                  />
+                  <span className="text-ink-2">
+                    {cam !== "running"
+                      ? "Start the camera to begin"
+                      : !autoAi
+                        ? "Automatic reading is off"
+                        : auto.state === "recording"
+                          ? "Watching your sign…"
+                          : auto.state === "reading"
+                            ? "AI is reading…"
+                            : "Ready: start signing"}
+                  </span>
+                </p>
+                <label className="hidden min-h-10 cursor-pointer items-center gap-2 text-sm text-ink-2 lg:flex">
+                  <input type="checkbox" checked={autoAi} onChange={(e) => setAutoAi(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+                  Read automatically
+                </label>
+              </div>
+              {aiError && (
+                <div className="mt-3">
+                  <Notice tone="bad" icon={CircleExclamationPoint} title="AI reading failed">
+                    {aiError}
+                  </Notice>
+                </div>
+              )}
+              {aiUnsure && !capture.busy && (
+                <div className="mt-4 rounded-[var(--radius)] border border-warn/40 bg-warn-soft p-3.5 animate-fade" aria-live="polite">
+                  <p className="text-sm font-semibold text-warn">AI guess, not written yet. Was it:</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {[aiUnsure.text, ...aiUnsure.alternatives].filter((a, i, all) => a && all.indexOf(a) === i).map((a) => (
+                      <button key={a} type="button" onClick={() => acceptUnsure(a)} className="min-h-10 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-primary hover:text-primary">
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-ink-3">Or sign it again, a little slower, with your hand fully in view.</p>
+                </div>
+              )}
+              {aiResult && !capture.busy && (
+                <div className="mt-4 rounded-[var(--radius)] bg-subtle p-3.5 animate-fade" aria-live="polite">
+                  {aiResult.text ? (
+                    <>
+                      <p className="font-display text-3xl font-semibold text-ink">{aiResult.text}</p>
+                      <p className="mt-1 text-sm text-ink-3">
+                        <span className="font-mono">{aiResult.gloss}</span> · chosen by you
+                      </p>
+                      {aiResult.alternatives.length > 0 && (
+                        <div className="mt-3">
+                          <p className="text-sm text-ink-2">Not right? It might be:</p>
+                          <div className="mt-1.5 flex flex-wrap gap-2">
+                            {aiResult.alternatives.map((a) => (
+                              <button key={a} type="button" onClick={() => chooseAlternative(a)} className="min-h-10 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-primary hover:text-primary">
+                                {a}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="font-semibold text-warn">{aiResult.handsVisible ? "No clear sign was read." : "No hands were visible."}</p>
+                  )}
+                  {aiResult.notes && <p className="mt-2 text-sm text-ink-3">{aiResult.notes}</p>}
+                </div>
+              )}
+              {transcript.length > 0 && (
+                <p className="mt-3 text-sm text-ink-3">
+                  <span className="font-semibold text-ink-2">So far: </span>
+                  {transcript.join(" ")}
+                </p>
+              )}
+            </Panel>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-10 lg:grid-cols-12">
         <section aria-labelledby="recent-h" className="lg:col-span-7">
           <div className="flex items-baseline justify-between">
             <h2 id="recent-h" className="text-xl font-semibold text-ink">
-              Recent results
+              This session
             </h2>
             <Link href="/history" className="text-sm font-semibold text-primary underline-offset-4 hover:underline">
               Full history
             </Link>
           </div>
           {recent.length === 0 ? (
-            <p className="mt-3 rounded-[20px] border border-dashed border-line-strong px-5 py-7 text-ink-3">Signs read in this session appear here, so you can confirm or correct them.</p>
+            <EmptyState className="mt-3" hand="two" title="Nothing read yet">
+              Signs read in this session appear here, so you can confirm or correct them.
+            </EmptyState>
           ) : (
             <ol className="mt-3 divide-y divide-line card">
               {recent.map((e) => (

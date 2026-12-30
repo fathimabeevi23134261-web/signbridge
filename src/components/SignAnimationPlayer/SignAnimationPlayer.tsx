@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pause, Play, RotateCcw, Settings2, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
+import { Pause, Play, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { Rig, STAGE } from "@/animation/avatar/Avatar";
 import { resolvePose3d, sampleTrail3d } from "@/animation/three/pose3d";
 import type { CameraPreset } from "@/animation/three/SignerScene";
@@ -76,7 +76,7 @@ export function SignAnimationPlayer({
   const tl = useMemo(() => compileTimeline(clips), [clips]);
   const [time, setTime] = useState(() => (autoPlay ? 0 : (tl.clips[0]?.start ?? 0)));
   const [playing, setPlaying] = useState(autoPlay);
-  const [speed, setSpeed] = useState<"0.25" | "0.5" | "1">("1");
+  const [speed, setSpeed] = useState<"0.25" | "0.5" | "1" | "1.5">("1");
   const [dominant, setDominant] = useState<"right" | "left">("right");
   const [mode, setMode, webglSupported] = useAvatarMode();
   const [glError, setGlError] = useState<string | null>(null);
@@ -157,11 +157,15 @@ export function SignAnimationPlayer({
     seek(0);
     setPlaying(true);
   };
+  const goTo = (i: number) => {
+    seek(Math.max(0, tl.clips[i].start - 1));
+    setPlaying(true);
+  };
 
   return (
     <div>
       <figure className="overflow-hidden card">
-        <div className="relative bg-stage">
+        <div className="relative bg-stage bg-[radial-gradient(70%_60%_at_50%_38%,var(--surface),transparent)]">
           {pose3d ? (
             <Avatar3D
               pose={pose3d}
@@ -194,7 +198,7 @@ export function SignAnimationPlayer({
                   onClick={() => avatarApi.current?.zoom(f)}
                   aria-label={label}
                   title={label}
-                  className="inline-flex size-10 items-center justify-center rounded-full bg-surface/95 text-ink-2 shadow-[0_1px_3px_rgb(45_24_120/0.18)] transition-colors hover:text-ink active:scale-95"
+                  className="inline-flex size-10 items-center justify-center rounded-full bg-surface/95 text-ink-2 shadow-[0_1px_3px_rgb(24_28_110/0.18)] transition-colors hover:text-ink active:scale-95"
                 >
                   <I aria-hidden="true" size={18} />
                 </button>
@@ -214,7 +218,7 @@ export function SignAnimationPlayer({
               <ValidationBadge status={info?.validation_status ?? "unverified"} />
             )}
           </div>
-          <figcaption className="pointer-events-none absolute bottom-3 left-3 flex items-baseline gap-2 rounded-lg bg-surface/95 px-3 py-1.5 shadow-[0_1px_3px_rgb(45_24_120/0.12)]" aria-live="polite">
+          <figcaption key={idx} className="pointer-events-none absolute bottom-3 animate-fade left-3 flex items-baseline gap-2 rounded-lg bg-surface/95 px-3 py-1.5 shadow-[0_1px_3px_rgb(24_28_110/0.12)]" aria-live="polite">
             <span className="font-display text-xl font-semibold text-ink">{clip.label}</span>
             <span className="font-mono text-xs text-ink-3">
               {idx + 1}/{tl.clips.length}
@@ -251,7 +255,7 @@ export function SignAnimationPlayer({
             type="button"
             onClick={togglePlay}
             aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}
-            className="inline-flex size-11 items-center justify-center rounded-full bg-primary text-on-primary transition-[background-color,transform] hover:bg-primary-strong active:scale-95"
+            className="brand-fill inline-flex size-12 items-center justify-center rounded-full shadow-[0_10px_20px_-10px_#3a2bb8] active:scale-95"
           >
             {playing ? <Pause aria-hidden="true" size={20} fill="currentColor" /> : <Play aria-hidden="true" size={20} fill="currentColor" className="ml-0.5" />}
           </button>
@@ -264,6 +268,25 @@ export function SignAnimationPlayer({
           >
             <RotateCcw aria-hidden="true" size={19} />
           </button>
+          {tl.clips.length > 1 &&
+            (
+              [
+                [SkipBack, "Previous sign", idx - 1],
+                [SkipForward, "Next sign", idx + 1],
+              ] as const
+            ).map(([I, label, to]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => goTo(to)}
+                disabled={to < 0 || to >= tl.clips.length}
+                aria-label={label}
+                title={label}
+                className="inline-flex size-11 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-subtle hover:text-ink active:scale-95 disabled:pointer-events-none disabled:opacity-35"
+              >
+                <I aria-hidden="true" size={18} />
+              </button>
+            ))}
 
           <div className="relative order-last h-11 min-w-[10rem] flex-1 basis-full sm:order-none sm:basis-0">
             <label className="sr-only" htmlFor={scrubId}>
@@ -292,7 +315,7 @@ export function SignAnimationPlayer({
                   style={{ left: `${(c.start / tl.duration) * 100}%`, width: `${((c.end - c.start) / tl.duration) * 100}%` }}
                 />
               ))}
-              <span aria-hidden="true" className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${pct}%` }} />
+              <span aria-hidden="true" className="absolute inset-y-0 left-0 rounded-full bg-[image:var(--brand)]" style={{ width: `${pct}%` }} />
               <span aria-hidden="true" className="absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow" style={{ left: `${pct}%` }} />
             </div>
           </div>
@@ -322,8 +345,9 @@ export function SignAnimationPlayer({
             onChange={setSpeed}
             options={[
               { value: "0.25", label: "0.25×" },
-              { value: "0.5", label: "0.5×" },
-              { value: "1", label: "1×" },
+              { value: "0.5", label: "Slow" },
+              { value: "1", label: "Normal" },
+              { value: "1.5", label: "Fast" },
             ]}
           />
           <SegmentedControl
@@ -386,17 +410,14 @@ export function SignAnimationPlayer({
       </p>
 
       {tl.clips.length > 1 && (
-        <p className="mt-3 rounded-[var(--radius)] bg-surface px-3 py-2.5 text-lg leading-relaxed" aria-label="Signed sentence (tap a word to jump to it)">
+        <p className="mt-3 rounded-2xl border border-line bg-surface px-4 py-3 text-lg leading-relaxed" aria-label="Signed sentence (tap a word to jump to it)">
           {tl.clips.map((c, i) => {
             const state = i < idx || (i === idx && ended) ? "done" : i === idx ? "current" : "next";
             return (
               <button
                 key={`${c.clip.id}-${i}`}
                 type="button"
-                onClick={() => {
-                  seek(Math.max(0, c.start - 1));
-                  setPlaying(true);
-                }}
+                onClick={() => goTo(i)}
                 aria-current={state === "current" ? "step" : undefined}
                 className={`mr-1.5 rounded px-0.5 font-semibold transition-colors ${state === "current" ? "bg-primary text-on-primary" : state === "done" ? "text-ink" : "text-ink-3 hover:text-ink"}`}
               >

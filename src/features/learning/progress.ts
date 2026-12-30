@@ -1,5 +1,6 @@
 import type { HistoryRow } from "@/lib/api-types";
 import { SIGN_CLIP_MAP } from "@/animation/timelines/signs";
+import { SIGN_CATEGORIES, type SignCategory, type SignClip } from "@/animation/types";
 
 // Pure learning maths (unit-tested): streaks, sign usage and badges. Every
 // number comes from the learner's own activity; nothing is made up or preset.
@@ -89,6 +90,37 @@ export function signUses(rows: HistoryRow[]): SignUse[] {
     }
   }
   return [...map.values()];
+}
+
+export interface Lesson {
+  id: SignCategory;
+  signs: SignClip[];
+  practised: number;
+  learned: number;
+  done: boolean;
+}
+
+/** One lesson per category that has animated signs, in the order of the categories. */
+export function lessons(clips: readonly SignClip[], progress: PracticeProgress): Lesson[] {
+  return SIGN_CATEGORIES.map((id) => {
+    const signs = clips.filter((c) => c.category === id);
+    const learned = signs.filter((c) => (progress[c.id]?.best ?? 0) >= LEARNED_SCORE).length;
+    return { id, signs, learned, practised: signs.filter((c) => progress[c.id]).length, done: signs.length > 0 && learned === signs.length };
+  }).filter((l) => l.signs.length > 0);
+}
+
+/** Where a beginner should go next: a lesson already started, otherwise greetings, otherwise the first unfinished one. */
+export function nextLesson(all: Lesson[]): Lesson | null {
+  const open = all.filter((l) => !l.done);
+  const started = open.filter((l) => l.practised > 0).sort((a, b) => b.learned / b.signs.length - a.learned / a.signs.length)[0];
+  return started ?? open.find((l) => l.id === "greeting") ?? open[0] ?? null;
+}
+
+/** The next sign to practise in a lesson: the first one after `after` that is not learned yet. */
+export function nextSign(lesson: Pick<Lesson, "signs">, progress: PracticeProgress, after?: string): SignClip | null {
+  const from = lesson.signs.findIndex((c) => c.id === after) + 1;
+  const order = [...lesson.signs.slice(from), ...lesson.signs.slice(0, from)];
+  return order.find((c) => c.id !== after && (progress[c.id]?.best ?? 0) < LEARNED_SCORE) ?? null;
 }
 
 export interface Badge {

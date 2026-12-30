@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { api, useResource } from "@/lib/client-api";
 import { SIGN_CLIPS } from "@/animation/timelines/signs";
 import { recordActivity, useActivityDays } from "@/lib/activity";
-import { badges, currentStreak, dayKey, LEARNED_SCORE, longestStreak, parseUtc, signUses, type PracticeProgress } from "./progress";
+import { badges, currentStreak, dayKey, LEARNED_SCORE, lessons, longestStreak, nextLesson, parseUtc, signUses, type PracticeProgress } from "./progress";
 import { createLocalStore } from "@/lib/local-store";
 
 // Favourites, recently viewed signs and practice results, kept in this browser.
@@ -12,6 +12,8 @@ import { createLocalStore } from "@/lib/local-store";
 const practice = createLocalStore<PracticeProgress>("signbridge.practice", {});
 const favourites = createLocalStore<string[]>("signbridge.favourites", []);
 const viewed = createLocalStore<string[]>("signbridge.viewed", []);
+/** Badges already earned and shown, or null before the first check in this browser. */
+export const seenBadges = createLocalStore<string[] | null>("signbridge.badges-seen", null);
 const MAX_VIEWED = 12;
 
 export const usePractice = practice.use;
@@ -80,6 +82,7 @@ export function useLearning() {
     const learned = LEARNABLE.filter((c) => (progress[c.id]?.best ?? 0) >= LEARNED_SCORE).length;
     const translations = (rows ?? []).filter((r) => r.predicted_label && r.predicted_label !== "unknown").length;
     const best = longestStreak(days);
+    const all = lessons(LEARNABLE, progress);
     return {
       loading: history.loading && !history.data,
       error: history.error,
@@ -88,6 +91,10 @@ export function useLearning() {
       days,
       streak: today ? currentStreak(days, today) : 0,
       best,
+      rows: rows ?? [],
+      translations,
+      lessons: all,
+      next: nextLesson(all),
       recent: uses,
       popular: [...uses].sort((a, b) => b.count - a.count),
       practised,

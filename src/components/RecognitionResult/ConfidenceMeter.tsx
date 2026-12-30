@@ -6,10 +6,10 @@ export function ConfidenceMeter({ value, threshold, tone, label = "Model confide
     <div>
       <div className="flex items-baseline justify-between text-sm">
         <span className="text-ink-3">{label}</span>
-        <span className="font-mono font-semibold tabular-nums text-ink">{pct}%</span>
+        <span className="font-display text-xl font-semibold tabular-nums text-ink">{pct}%</span>
       </div>
       <div
-        className="relative mt-1.5 h-2.5 w-full rounded-full bg-subtle"
+        className="relative mt-1.5 h-3 w-full rounded-full bg-subtle"
         role="meter"
         aria-label={label}
         aria-valuemin={0}
@@ -17,10 +17,10 @@ export function ConfidenceMeter({ value, threshold, tone, label = "Model confide
         aria-valuenow={pct}
         aria-valuetext={`${pct}%, threshold ${Math.round(threshold * 100)}%`}
       >
-        <div className={`h-full rounded-full transition-[width,background-color] duration-200 ease-out ${fill}`} style={{ width: `${pct}%` }} />
-        <div className="absolute -top-1 h-[18px] w-0.5 rounded bg-ink" style={{ left: `${threshold * 100}%` }} />
+        <div className={`h-full origin-left animate-fill rounded-full transition-[width,background-color] duration-200 ease-out ${fill}`} style={{ width: `${pct}%` }} />
+        <div className="absolute -top-1 h-5 w-0.5 rounded bg-ink" style={{ left: `${threshold * 100}%` }} />
       </div>
-      <p className="mt-1 text-xs text-ink-3">Black marker: {Math.round(threshold * 100)}% acceptance threshold</p>
+      <p className="mt-1 text-xs text-ink-3">Marker: {Math.round(threshold * 100)}% acceptance threshold</p>
     </div>
   );
 }

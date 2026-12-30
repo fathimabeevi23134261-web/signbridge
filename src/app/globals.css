@@ -3,30 +3,33 @@
 /*
   SignBridge design system
   ------------------------
-  Royal purple on off-white, with a matching dark theme. Every colour in the
+  Deep blue and royal purple on white, with a matching dark theme. Every colour in the
   app comes from these tokens, so a theme is only a different set of values.
-  <html data-theme> is set before first paint by the script in layout.tsx.
+  <html data-theme> is set before first paint by the script in layout.tsx,
+  which also restores the collapsed side rail (data-rail).
   Text tokens keep WCAG AA (4.5:1) on canvas, surface, subtle and stage.
   --success (#42C98A) and --accent are for marks and fills, not for text on
   light surfaces; --ok is the text-safe green.
 */
 :root {
   color-scheme: light;
-  --canvas: #f8f7ff;
+  --canvas: #f6f7ff;
   --surface: #ffffff;
-  --subtle: #f1edff;
-  --stage: #e9e3ff;
-  --line: #e5dffa;
-  --line-strong: #c8bdf0;
-  --ink: #1e1442;
-  --ink-2: #453a6e;
-  --ink-3: #625889;
-  --primary: #4927b8;
-  --primary-strong: #381c95;
-  --primary-soft: #ece5ff;
+  --subtle: #eef0ff;
+  --stage: #e3e6ff;
+  --line: #e0e3f8;
+  --line-strong: #b9c0ec;
+  --ink: #131640;
+  --ink-2: #3a3f6e;
+  --ink-3: #565c8a;
+  --primary: #4f2bc4;
+  --primary-strong: #3a1d9c;
+  --primary-soft: #ebe6ff;
   --on-primary: #ffffff;
-  --accent: #8b65e9;
-  --lilac: #dcd2ff;
+  --blue: #1f3fb0;
+  --blue-soft: #e2e9ff;
+  --accent: #7c5cf0;
+  --lilac: #d9d6ff;
   --success: #42c98a;
   --ok: #0f6b43;
   --ok-soft: #dcf6e9;
@@ -35,31 +38,35 @@
   --bad: #b02234;
   --bad-soft: #fde6ea;
   --radius: 12px;
-  --shadow-card: 0 1px 2px rgb(45 24 120 / 0.04), 0 10px 28px -14px rgb(45 24 120 / 0.16);
-  --shadow-lift: 0 2px 4px rgb(45 24 120 / 0.05), 0 20px 40px -18px rgb(45 24 120 / 0.28);
-  --glow-1: #e6dcff;
-  --glow-2: #f0eaff;
+  --shadow-card: 0 1px 2px rgb(24 28 110 / 0.04), 0 10px 28px -14px rgb(24 28 110 / 0.18);
+  --shadow-lift: 0 2px 4px rgb(24 28 110 / 0.05), 0 22px 44px -18px rgb(24 28 110 / 0.32);
+  --glow-1: #dcd3ff;
+  --glow-2: #d3e0ff;
+  /* deep blue into royal purple: main buttons, the welcome banner, the logo */
+  --brand: linear-gradient(115deg, #17379f 0%, #3a2bb8 48%, #6a34d6 100%);
   /* camera stage and other always-dark surfaces */
-  --night: #150c33;
-  --night-ink-2: #d6cdf5;
-  --accent-night: #cbb9ff;
+  --night: #0c1033;
+  --night-ink-2: #cfd3f5;
+  --accent-night: #c3b9ff;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #110a28;
-  --surface: #1b1238;
-  --subtle: #261a4c;
-  --stage: #33275f;
-  --line: #31255a;
-  --line-strong: #57478f;
-  --ink: #f4f1ff;
-  --ink-2: #d2c9f0;
-  --ink-3: #b0a5d8;
-  --primary: #bba5ff;
-  --primary-strong: #d0c0ff;
-  --primary-soft: #33246c;
-  --on-primary: #1a0d45;
+  --canvas: #0a0d26;
+  --surface: #131737;
+  --subtle: #1c2149;
+  --stage: #2a2f62;
+  --line: #262c5c;
+  --line-strong: #4a5196;
+  --ink: #f2f3ff;
+  --ink-2: #cbcff0;
+  --ink-3: #a6acd9;
+  --primary: #b3a2ff;
+  --primary-strong: #cabdff;
+  --primary-soft: #2d2768;
+  --on-primary: #150d45;
+  --blue: #9db8ff;
+  --blue-soft: #1b2c66;
   --ok: #7be3b1;
   --ok-soft: #12372a;
   --warn: #ffcf7a;
@@ -68,8 +75,18 @@
   --bad-soft: #44182a;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 12px 30px -16px rgb(0 0 0 / 0.6);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 22px 44px -18px rgb(0 0 0 / 0.75);
-  --glow-1: #2a1a63;
-  --glow-2: #1d1246;
+  --glow-1: #2b1c6e;
+  --glow-2: #14256b;
+}
+
+/* The side rail shows icons only: by choice, or because the window is narrow. */
+@custom-variant mini {
+  :root[data-rail="mini"] & {
+    @slot;
+  }
+  @media (width >= 64rem) and (width < 80rem) {
+    @slot;
+  }
 }
 
 /* The one card surface used across the app. */
@@ -78,6 +95,31 @@
   border-radius: 20px;
   background: var(--surface);
   box-shadow: var(--shadow-card);
+}
+
+/* A card that is a link or button: it lifts under the pointer. */
+@utility card-lift {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease-out, border-color 220ms ease-out;
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-lift);
+      border-color: var(--line-strong);
+    }
+  }
+}
+
+/* The blue-to-purple fill. It slides a little under the pointer. */
+@utility brand-fill {
+  background-image: var(--brand);
+  background-size: 160% 100%;
+  color: #ffffff;
+  transition: background-position 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 150ms ease-out, box-shadow 220ms ease-out;
+  @media (hover: hover) {
+    &:hover {
+      background-position: 100% 0;
+    }
+  }
 }
 
 /* Navigation that floats over scrolling content. */
@@ -100,6 +142,8 @@
   --color-primary-strong: var(--primary-strong);
   --color-primary-soft: var(--primary-soft);
   --color-on-primary: var(--on-primary);
+  --color-blue: var(--blue);
+  --color-blue-soft: var(--blue-soft);
   --color-accent: var(--accent);
   --color-lilac: var(--lilac);
   --color-success: var(--success);
@@ -118,19 +162,52 @@
   --font-mono: var(--font-code), ui-monospace, monospace;
   --radius-ui: var(--radius);
 
-  --animate-enter: enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-enter: enter 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   --animate-fade: fade 240ms ease-out both;
-  --animate-toast: toast 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-shimmer: shimmer 1.4s ease-in-out infinite;
-  --animate-draw: draw 1.6s cubic-bezier(0.65, 0, 0.35, 1) both;
   --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
-  --animate-scan: scan 2.4s ease-in-out 1.2s 2 both;
+  --animate-scan: scan 2.6s ease-in-out infinite;
+  --animate-drift: drift 22s ease-in-out infinite alternate;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-fill: fill 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-pop: pop 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-confetti: confetti 2.4s cubic-bezier(0.2, 0.6, 0.4, 1) both;
+  --animate-ring: ring-fill 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  --animate-wave-bar: wave-bar 900ms ease-in-out infinite;
 
+  /* Only transform and opacity move, so the graphics card does the work. */
   @keyframes scan {
-    0% { opacity: 0; top: 12%; }
-    15% { opacity: 1; }
-    85% { opacity: 1; }
-    100% { opacity: 0; top: 88%; }
+    0% { opacity: 0; transform: translateY(6%); }
+    12%, 88% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(92%); }
+  }
+  @keyframes drift {
+    from { transform: translate3d(0, 0, 0) scale(1); }
+    to { transform: translate3d(5vw, 6vh, 0) scale(1.12); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-9px); }
+  }
+  @keyframes fill {
+    from { transform: scaleX(0); }
+  }
+  @keyframes pop {
+    0% { transform: scale(0.6); }
+    55% { transform: scale(1.18); }
+    100% { transform: scale(1); }
+  }
+  @keyframes confetti {
+    0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg); }
+    10% { opacity: 1; }
+    100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--turn)); }
+  }
+  @keyframes ring-fill {
+    from { stroke-dasharray: 0 119.4; }
+  }
+  @keyframes wave-bar {
+    0%, 100% { transform: scaleY(0.35); }
+    50% { transform: scaleY(1); }
   }
 
   @keyframes enter {
@@ -141,17 +218,9 @@
     from { opacity: 0; }
     to { opacity: 1; }
   }
-  @keyframes toast {
-    from { opacity: 0; transform: translateY(12px) scale(0.98); }
-    to { opacity: 1; transform: none; }
-  }
   @keyframes shimmer {
     0% { background-position: -200% 0; }
     100% { background-position: 200% 0; }
-  }
-  @keyframes draw {
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
   }
   @keyframes pulse-dot {
     0%, 100% { opacity: 1; }
@@ -228,10 +297,67 @@ textarea {
 .stagger > * {
   animation: var(--animate-enter);
 }
-.stagger > *:nth-child(2) { animation-delay: 60ms; }
-.stagger > *:nth-child(3) { animation-delay: 120ms; }
-.stagger > *:nth-child(4) { animation-delay: 180ms; }
-.stagger > *:nth-child(5) { animation-delay: 240ms; }
+.stagger > *:nth-child(2) { animation-delay: 55ms; }
+.stagger > *:nth-child(3) { animation-delay: 110ms; }
+.stagger > *:nth-child(4) { animation-delay: 165ms; }
+.stagger > *:nth-child(5) { animation-delay: 220ms; }
+.stagger > *:nth-child(6) { animation-delay: 275ms; }
+.stagger > *:nth-child(7) { animation-delay: 330ms; }
+.stagger > *:nth-child(8) { animation-delay: 385ms; }
+.stagger > *:nth-child(n + 9) { animation-delay: 440ms; }
+
+/* Decoration stops while the camera runs: recognition needs the graphics card. */
+:root[data-camera="on"] .ambient {
+  animation-play-state: paused;
+}
+
+/* A strip of frames drawn from the 3D signer, played while a card is pointed at. */
+.sign-strip {
+  opacity: 0;
+  background-repeat: no-repeat;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .sign-card:is(:hover, :focus-within) .sign-still {
+    opacity: 0;
+  }
+  .sign-card:is(:hover, :focus-within) .sign-strip {
+    animation: sign-strip var(--strip-ms) steps(var(--strip-frames)) infinite;
+    background-image: var(--strip);
+    background-size: calc(var(--strip-frames) * 100%) 100%;
+    opacity: 1;
+  }
+}
+@keyframes sign-strip {
+  from { background-position: 0 0; }
+  to { background-position: calc(100% * var(--strip-frames) / (var(--strip-frames) - 1)) 0; }
+}
+
+/* Dialogs open and close smoothly (browsers without @starting-style just show them). */
+dialog.modal {
+  opacity: 0;
+  transform: translateY(14px) scale(0.97);
+  transition: opacity 200ms ease-out, transform 260ms cubic-bezier(0.22, 1, 0.36, 1), overlay 260ms allow-discrete, display 260ms allow-discrete;
+}
+dialog.modal[open] {
+  opacity: 1;
+  transform: none;
+}
+dialog.modal::backdrop {
+  background: rgb(8 10 38 / 0);
+  transition: background-color 220ms ease-out, overlay 260ms allow-discrete, display 260ms allow-discrete;
+}
+dialog.modal[open]::backdrop {
+  background: rgb(8 10 38 / 0.62);
+}
+@starting-style {
+  dialog.modal[open] {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  dialog.modal[open]::backdrop {
+    background: rgb(8 10 38 / 0);
+  }
+}
 
 .skeleton {
   background: linear-gradient(90deg, var(--subtle) 25%, var(--stage) 50%, var(--subtle) 75%) 0 0 / 200% 100%;

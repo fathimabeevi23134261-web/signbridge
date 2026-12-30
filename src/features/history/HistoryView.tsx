@@ -1,25 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
-import { Check, CircleDot, Hand, RotateCcw, Trash, TriangleExclamationPoint, Type, Undo2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
+import { Check, CircleDot, Hand, RotateCcw, Search, Trash, Trash2, TriangleExclamationPoint, Type, Undo2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LinkButton } from "@/components/ui/link-button";
+import { AnimatedNumber } from "@/components/ui/motion";
 import { Badge, Button, Notice, SegmentedControl, Skeleton } from "@/components/ui/primitives";
 import { toast } from "@/components/ui/toast";
 import type { HistoryRow } from "@/lib/api-types";
 import { api, useResource } from "@/lib/client-api";
+import { labelOf, readerOf, rowText } from "@/lib/labels";
+import { Celebration } from "@/features/learning/Celebration";
+import { BadgeList, StreakWeek } from "@/features/learning/components";
+import { parseUtc } from "@/features/learning/progress";
+import { useLearning } from "@/features/learning/store";
 import { GESTURE_CLASSES } from "@/features/vocabulary/data";
-
-const LABEL: Record<string, string> = { ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])), unknown: "Not recognised", none: "Not a supported sign", I_me: "I" };
-/** Moving signs are stored by class id, e.g. "What_is_your_name". */
-const labelOf = (id: string) => LABEL[id] ?? id.replace(/_/g, " ");
 
 const PAGE = 40;
 type Filter = "all" | "recognition" | "text_to_sign";
-
-function parseUtc(sqlUtc: string) {
-  const d = new Date(sqlUtc.replace(" ", "T") + "Z");
-  return Number.isNaN(d.getTime()) ? null : d;
-}
 
 function dayLabel(d: Date) {
   const today = new Date();
@@ -32,8 +34,11 @@ function dayLabel(d: Date) {
 
 export function HistoryView() {
   const res = useResource(() => api.history(500));
+  const learning = useLearning();
   const [filter, setFilter] = useState<Filter>("all");
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [clearing, setClearing] = useState(false);
+  const [removing, setRemoving] = useState<HistoryRow | null>(null);
   const rows = useMemo(() => res.data?.rows ?? [], [res.data]);
 
   const stats = useMemo(() => {
@@ -47,13 +52,14 @@ export function HistoryView() {
   }, [rows]);
 
   const [shown, setShown] = useState(PAGE);
-  const total = rows.filter((r) => filter === "all" || r.event_type === filter).length;
+  const found = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((r) => (filter === "all" || r.event_type === filter) && (!q || rowText(r).toLowerCase().includes(q) || labelOf(r.predicted_label ?? "").toLowerCase().includes(q)));
+  }, [rows, filter, query]);
+  const total = found.length;
   const groups = useMemo(() => {
     const out: { label: string; rows: HistoryRow[] }[] = [];
-    let left = shown;
-    for (const r of rows) {
-      if (filter !== "all" && r.event_type !== filter) continue;
-      if (left-- <= 0) break;
+    for (const r of found.slice(0, shown)) {
       const d = parseUtc(r.created_at);
       const label = d ? dayLabel(d) : "Unknown date";
       const last = out.at(-1);
@@ -61,17 +67,28 @@ export function HistoryView() {
       else out.push({ label, rows: [r] });
     }
     return out;
-  }, [rows, filter, shown]);
+  }, [found, shown]);
 
   const clear = async () => {
     try {
       await api.clearHistory();
-      dialogRef.current?.close();
+      setClearing(false);
       toast("History cleared");
       res.reload();
     } catch (e) {
       toast(`Could not clear history: ${e instanceof Error ? e.message : String(e)}`, "bad");
     }
+  };
+
+  const remove = async (row: HistoryRow) => {
+    try {
+      await api.deleteEvent(row.id);
+      res.setData((d) => (d ? { rows: d.rows.filter((r) => r.id !== row.id) } : d));
+      toast("Entry deleted");
+    } catch (e) {
+      toast(`Could not delete the entry: ${e instanceof Error ? e.message : String(e)}`, "bad");
+    }
+    setRemoving(null);
   };
 
   const correct = async (row: HistoryRow, label: string) => {
@@ -98,7 +115,21 @@ export function HistoryView() {
 
   return (
     <div>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <Celebration l={learning} />
+      <section aria-labelledby="ach-h" className="mb-12">
+        <h2 id="ach-h" className="text-2xl font-semibold text-ink">
+          Streak and achievements
+        </h2>
+        <div className="mt-5 grid items-start gap-4 xl:grid-cols-[21rem_1fr]">
+          <div className="card p-5 sm:p-6">
+            <StreakWeek l={learning} />
+          </div>
+          <BadgeList items={learning.badges} />
+        </div>
+      </section>
+
+      <h2 className="mb-5 text-2xl font-semibold text-ink">Translations</h2>
+      <dl className="stagger grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(
           [
             ["Recognitions", stats.recognitions],
@@ -107,9 +138,9 @@ export function HistoryView() {
             ["Text lookups", stats.lookups],
           ] as const
         ).map(([k, v]) => (
-          <div key={k} className="card px-4 py-3">
-            <dt className="text-xs font-semibold text-ink-3">{k}</dt>
-            <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-ink">{loading ? <Skeleton className="mt-1 h-7 w-10" /> : v}</dd>
+          <div key={k} className="card px-5 py-4">
+            <dt className="text-sm font-medium text-ink-2">{k}</dt>
+            <dd className="mt-0.5 font-display text-3xl font-semibold text-ink">{loading ? <Skeleton className="mt-1 h-7 w-10" /> : <AnimatedNumber value={v} />}</dd>
           </div>
         ))}
       </dl>
@@ -121,7 +152,24 @@ export function HistoryView() {
         .
       </p>
 
-      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-8 flex flex-wrap items-center gap-3">
+        <div className="group relative min-w-[13rem] flex-1">
+          <Search aria-hidden="true" size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3 transition-colors group-focus-within:text-primary" />
+          <label htmlFor="sb-hsearch" className="sr-only">
+            Search the history
+          </label>
+          <input
+            id="sb-hsearch"
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setShown(PAGE);
+            }}
+            placeholder="Search words"
+            className="h-11 w-full rounded-[var(--radius)] border border-line-strong bg-surface pl-10 pr-3 text-ink transition-[border-color,box-shadow] duration-200 placeholder:text-ink-3 focus:border-primary focus:shadow-[0_12px_28px_-16px_var(--primary)] focus:outline-none"
+          />
+        </div>
         <SegmentedControl
           size="sm"
           label="Event type"
@@ -137,7 +185,7 @@ export function HistoryView() {
           <Button size="sm" variant="ghost" icon={RotateCcw} onClick={res.reload}>
             Refresh
           </Button>
-          <Button size="sm" variant="danger" icon={Trash} disabled={rows.length === 0} onClick={() => dialogRef.current?.showModal()}>
+          <Button size="sm" variant="danger" icon={Trash} disabled={rows.length === 0} onClick={() => setClearing(true)}>
             Clear history
           </Button>
         </div>
@@ -150,32 +198,51 @@ export function HistoryView() {
           ))}
         </div>
       ) : groups.length === 0 ? (
-        <div className="mt-6 rounded-[20px] border border-dashed border-line-strong px-6 py-14 text-center animate-fade">
-          <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-subtle text-ink-3">
-            <CircleDot aria-hidden="true" size={22} />
-          </span>
-          <p className="font-display text-lg font-semibold text-ink">{rows.length === 0 ? "No history yet" : "No events of this type"}</p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-ink-3">Recognised signs, your corrections and text-to-sign lookups will appear here. Only labels are stored, never video or images.</p>
-          {rows.length === 0 && (
-            <div className="mt-5 flex justify-center gap-2">
-              <Link href="/sign-to-text" className="inline-flex h-10 items-center rounded-[var(--radius)] bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-strong">
-                Start sign recognition
-              </Link>
-              <Link href="/text-to-sign" className="inline-flex h-10 items-center rounded-[var(--radius)] border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-subtle">
-                Convert text to sign
-              </Link>
-            </div>
-          )}
-        </div>
+        rows.length === 0 ? (
+          <EmptyState
+            className="mt-6"
+            title="No history yet"
+            actions={
+              <>
+                <LinkButton href="/sign-to-text">Start sign translation</LinkButton>
+                <LinkButton href="/text-to-sign" variant="secondary">
+                  Convert text to sign
+                </LinkButton>
+              </>
+            }
+          >
+            Recognised signs, your corrections and text you convert appear here. Only labels are stored, never video or images.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            className="mt-6"
+            hand="flat"
+            title="Nothing matches"
+            actions={
+              <Button
+                onClick={() => {
+                  setQuery("");
+                  setFilter("all");
+                }}
+              >
+                Show everything
+              </Button>
+            }
+          >
+            Try another word, or look at both directions.
+          </EmptyState>
+        )
       ) : (
         <div className="mt-6 space-y-8">
           {groups.map((g) => (
             <section key={g.label} aria-label={g.label}>
               <h2 className="mb-2 text-sm font-semibold text-ink-3">{g.label}</h2>
               <ol className="divide-y divide-line card">
-                {g.rows.map((r) => (
-                  <HistoryItem key={r.id} row={r} onCorrect={correct} />
-                ))}
+                <AnimatePresence initial={false}>
+                  {g.rows.map((r) => (
+                    <HistoryItem key={r.id} row={r} onCorrect={correct} onDelete={setRemoving} />
+                  ))}
+                </AnimatePresence>
               </ol>
             </section>
           ))}
@@ -190,34 +257,17 @@ export function HistoryView() {
         </div>
       )}
 
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="clear-h"
-        className="m-auto w-[min(92vw,26rem)] card p-0 text-ink shadow-[0_20px_50px_rgb(45_24_120/0.25)] backdrop:bg-black/60"
-      >
-        <div className="p-6">
-          <span className="mb-4 flex size-11 items-center justify-center rounded-full bg-bad-soft text-bad">
-            <Trash aria-hidden="true" size={20} />
-          </span>
-          <h2 id="clear-h" className="font-display text-lg font-semibold">
-            Clear all history?
-          </h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-ink-2">This permanently deletes all {rows.length} events and corrections from the database. Recorded training samples are not affected.</p>
-          <div className="mt-6 flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => dialogRef.current?.close()} autoFocus>
-              Cancel
-            </Button>
-            <Button variant="danger" icon={Trash} onClick={clear} className="!bg-bad !text-on-primary hover:!bg-bad/85">
-              Delete history
-            </Button>
-          </div>
-        </div>
-      </dialog>
+      <ConfirmDialog open={clearing} icon={Trash} title="Clear all history?" confirm="Delete history" onClose={() => setClearing(false)} onConfirm={clear}>
+        This permanently deletes every event and correction from the database, not only the {rows.length} shown here. Recorded training samples are not affected.
+      </ConfirmDialog>
+      <ConfirmDialog open={removing !== null} icon={Trash2} title="Delete this entry?" confirm="Delete entry" onClose={() => setRemoving(null)} onConfirm={() => (removing ? remove(removing) : undefined)}>
+        “{removing ? rowText(removing) : ""}” is permanently removed from the database.
+      </ConfirmDialog>
     </div>
   );
 }
 
-function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: HistoryRow, label: string) => void }) {
+function HistoryItem({ row: r, onCorrect, onDelete }: { row: HistoryRow; onCorrect: (r: HistoryRow, label: string) => void; onDelete: (r: HistoryRow) => void }) {
   const d = parseUtc(r.created_at);
   const isRec = r.event_type === "recognition";
   const Icon = isRec ? Hand : Type;
@@ -225,8 +275,8 @@ function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: Hi
   const confPct = r.confidence !== null ? Math.round(r.confidence * 100) : null;
 
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-      <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${isRec ? "bg-primary-soft text-primary" : "bg-subtle text-ink-2"}`} title={isRec ? "Sign to text" : "Text to sign"}>
+    <m.li exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.2 }} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 transition-colors hover:bg-subtle/60 sm:px-5">
+      <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${isRec ? "bg-primary-soft text-primary" : "bg-blue-soft text-blue"}`} title={isRec ? "Sign to text" : "Text to sign"}>
         <Icon aria-hidden="true" size={17} />
         <span className="sr-only">{isRec ? "Sign to text" : "Text to sign"}</span>
       </span>
@@ -241,7 +291,7 @@ function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: Hi
           {isRec ? (
             <>
               {confPct !== null ? `Confidence ${confPct}%` : "No confidence recorded"}
-              {r.classifier && ` · ${r.classifier === "knn" ? "kNN" : "rules"}`}
+              {readerOf(r.classifier) && `, ${readerOf(r.classifier)}`}
             </>
           ) : (
             <span className="font-mono">{r.predicted_label ?? "no signs shown"}</span>
@@ -252,12 +302,15 @@ function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: Hi
       {confPct !== null && isRec && (
         <span className="hidden w-24 sm:block" aria-hidden="true">
           <span className="block h-1.5 rounded-full bg-subtle">
-            <span className="block h-full rounded-full bg-primary" style={{ width: `${confPct}%` }} />
+            <span className="block h-full origin-left animate-fill rounded-full bg-[image:var(--brand)]" style={{ width: `${confPct}%` }} />
           </span>
         </span>
       )}
 
-      <time className="w-14 text-right text-xs tabular-nums text-ink-3 sm:order-last" dateTime={d?.toISOString()}>
+      <button type="button" onClick={() => onDelete(r)} aria-label={`Delete “${rowText(r)}” from the history`} title="Delete" className="order-last inline-flex size-10 shrink-0 items-center justify-center rounded-[var(--radius)] text-ink-3 transition-colors hover:bg-bad-soft hover:text-bad max-sm:order-none">
+        <Trash2 aria-hidden="true" size={17} />
+      </button>
+      <time className="w-14 text-right text-xs tabular-nums text-ink-3 max-sm:-order-none sm:order-1" dateTime={d?.toISOString()}>
         {d ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : r.created_at}
       </time>
 
@@ -311,6 +364,6 @@ function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: Hi
           </Badge>
         )}
       </span>
-    </li>
+    </m.li>
   );
 }

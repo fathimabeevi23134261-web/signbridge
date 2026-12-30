@@ -4,7 +4,7 @@ import { Archive, Camera, CameraOff, CircleCheck, CircleSlash, Film, Hourglass, 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variantClass: Record<Variant, string> = {
-  primary: "bg-primary text-on-primary shadow-[0_8px_18px_-10px_var(--primary)] hover:bg-primary-strong",
+  primary: "brand-fill shadow-[0_10px_20px_-12px_#3a2bb8] hover:shadow-[0_14px_26px_-12px_#3a2bb8]",
   secondary: "bg-surface text-ink border border-line-strong hover:border-ink-3 hover:bg-subtle",
   ghost: "bg-transparent text-ink-2 hover:bg-subtle hover:text-ink",
   danger: "bg-surface text-bad border border-bad/35 hover:bg-bad-soft",
@@ -30,7 +30,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex shrink-0 select-none items-center justify-center rounded-[var(--radius)] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 ${sizing} ${variantClass[variant]} ${className}`}
+      className={`inline-flex shrink-0 select-none items-center justify-center rounded-[var(--radius)] font-medium transition-[background-color,background-position,border-color,color,transform,box-shadow] duration-200 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 ${sizing} ${variantClass[variant]} ${className}`}
       {...rest}
     >
       {IconCmp && <IconCmp aria-hidden="true" size={size === "sm" ? 16 : 18} strokeWidth={1.75} />}
@@ -137,49 +137,21 @@ export function UnsupportedBadge({ reason }: { reason: string }) {
   );
 }
 
-export function SegmentedControl<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  size = "md",
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string; disabled?: boolean }[];
-  onChange: (v: T) => void;
-  size?: "sm" | "md";
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-[var(--radius)] bg-subtle p-1">
-      {options.map((o) => {
-        const active = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            disabled={o.disabled}
-            onClick={() => onChange(o.value)}
-            className={`rounded-[7px] px-3 font-medium transition-[background-color,color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
-              size === "sm" ? "h-8 text-sm" : "h-9 text-sm"
-            } ${active ? "bg-surface text-ink shadow-[0_1px_2px_rgb(45_24_120/0.12)]" : "text-ink-3 hover:text-ink"}`}
-          >
-            {o.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+export { SegmentedControl } from "./segmented";
 
-export function PageHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, icon: IconCmp, children, actions }: { title: string; icon?: LucideIcon; children?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4 animate-enter sm:mb-10">
-      <div className="max-w-3xl">
-        <h1 className="text-[1.75rem] font-semibold leading-[1.15] text-ink sm:text-[2.25rem]">{title}</h1>
-        {children && <div className="mt-2 max-w-[68ch] text-[0.95rem] leading-relaxed text-ink-3 sm:mt-3 sm:text-base">{children}</div>}
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4 sm:mb-9">
+      <div className="flex max-w-3xl items-start gap-4 sm:gap-5">
+        {IconCmp && (
+          <span className="brand-fill mt-0.5 hidden size-14 shrink-0 items-center justify-center rounded-[18px] shadow-raised sm:flex">
+            <IconCmp aria-hidden="true" size={26} strokeWidth={1.75} />
+          </span>
+        )}
+        <div>
+          <h1 className="text-[1.75rem] font-semibold leading-[1.15] text-ink sm:text-[2.25rem]">{title}</h1>
+          {children && <div className="mt-2 max-w-[68ch] text-[0.95rem] leading-relaxed text-ink-3 sm:text-base">{children}</div>}
+        </div>
       </div>
       {actions}
     </header>
@@ -203,6 +175,21 @@ export function Panel({ className = "", children, as: Tag = "section", ...rest }
     <Tag className={`card ${className}`} {...rest}>
       {children}
     </Tag>
+  );
+}
+
+/** Placeholder for a page of cards. */
+export function CardsSkeleton() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="card p-3">
+          <Skeleton className="aspect-[480/420] w-full" />
+          <Skeleton className="mt-4 h-5 w-2/3" />
+          <Skeleton className="mb-2 mt-2 h-4 w-1/2" />
+        </div>
+      ))}
+    </div>
   );
 }
 

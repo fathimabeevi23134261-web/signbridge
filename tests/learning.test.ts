@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { badges, currentStreak, dayKey, lastWeek, longestStreak, signUses } from "@/features/learning/progress";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { signImages } from "@/animation/sign-images";
+import images from "@/animation/sign-images.json" with { type: "json" };
+import { SIGN_CLIPS } from "@/animation/timelines/signs";
+import { badges, currentStreak, dayKey, lastWeek, lessons, longestStreak, nextLesson, nextSign, signUses } from "@/features/learning/progress";
 import type { HistoryRow } from "@/lib/api-types";
 
 const row = (r: Partial<HistoryRow>): HistoryRow => ({ id: 1, event_type: "recognition", predicted_label: null, confidence: null, corrected_label: null, input_text: null, classifier: null, created_at: "2026-01-01 10:00:00", ...r });
@@ -61,5 +66,46 @@ describe("badges", () => {
     assert.ok(none.every((b) => b.have < b.goal));
     const some = badges({ practised: 10, learned: 0, streak: 7, favourites: 0, translations: 24 });
     assert.deepEqual(some.filter((b) => b.have >= b.goal).map((b) => b.id), ["first-sign", "explorer", "week-streak"]);
+  });
+});
+
+describe("lessons", () => {
+  const learned = { best: 90, attempts: 1 };
+  const all = lessons(SIGN_CLIPS, {});
+  const greeting = all.find((l) => l.id === "greeting")!;
+  it("cover every animated sign once, and leave out empty categories", () => {
+    assert.equal(all.reduce((n, l) => n + l.signs.length, 0), SIGN_CLIPS.length);
+    assert.ok(all.every((l) => l.signs.length > 0 && !l.done));
+  });
+  it("start with greetings, continue a started lesson, and end when all are done", () => {
+    assert.equal(nextLesson(all)?.id, "greeting");
+    assert.equal(nextLesson(lessons(SIGN_CLIPS, { "num-1": learned }))?.id, "number");
+    const done = Object.fromEntries(SIGN_CLIPS.map((c) => [c.id, learned]));
+    assert.ok(lessons(SIGN_CLIPS, done).every((l) => l.done));
+    assert.equal(nextLesson(lessons(SIGN_CLIPS, done)), null);
+  });
+  it("a low score does not complete a lesson", () => {
+    const tried = Object.fromEntries(greeting.signs.map((c) => [c.id, { best: 79, attempts: 3 }]));
+    const l = lessons(SIGN_CLIPS, tried).find((x) => x.id === "greeting")!;
+    assert.deepEqual([l.practised, l.learned, l.done], [greeting.signs.length, 0, false]);
+  });
+  it("the next sign is the following unlearned one, going round the end", () => {
+    const [a, b] = greeting.signs;
+    const last = greeting.signs.at(-1)!;
+    assert.equal(nextSign(greeting, {}, a.id)?.id, b.id);
+    assert.equal(nextSign(greeting, { [a.id]: learned }, last.id)?.id, b.id);
+    assert.equal(nextSign({ signs: [a] }, {}, a.id), null);
+  });
+});
+
+describe("sign pictures", () => {
+  it("exist for every sign and were drawn from its current animation", () => {
+    const signs = images.signs as Record<string, { hash: string }>;
+    for (const c of SIGN_CLIPS) {
+      const img = signImages(c.id);
+      assert.ok(img, `${c.id}: run node scripts/render-sign-images.mjs`);
+      for (const f of [img.still, img.strip]) assert.ok(existsSync(`public${f}`), f);
+      assert.equal(signs[c.id].hash, createHash("sha256").update(JSON.stringify(c.keyframes)).digest("hex").slice(0, 16), `${c.id} changed: run node scripts/render-sign-images.mjs`);
+    }
   });
 });

@@ -23,6 +23,7 @@ export const api = {
     return req<{ id: number }>("/api/history", { method: "POST", body: JSON.stringify(e) });
   },
   correct: (id: number, corrected_label: string) => req<{ ok: true }>(`/api/history/${id}`, { method: "PATCH", body: JSON.stringify({ corrected_label }) }),
+  deleteEvent: (id: number) => req<{ ok: true }>(`/api/history/${id}`, { method: "DELETE" }),
   clearHistory: () => req<{ ok: true }>("/api/history", { method: "DELETE" }),
   samples: () => req<{ rows: SampleRow[] }>("/api/samples"),
   addSamples: (class_id: string, session_id: string, source: string, samples: number[][]) =>

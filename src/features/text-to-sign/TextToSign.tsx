@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BookmarkCheck, CircleCheck, Eraser, Info, LoaderCircle, Play, Sparkles, TriangleExclamationPoint, Volume2 } from "lucide-react";
 import type { SignClip } from "@/animation/types";
@@ -31,8 +32,13 @@ const SUGGESTIONS: { text: string; glosses: string }[] = [
   ...Object.entries(WORD_ALIASES).map(([w, id]) => ({ text: w, glosses: SIGN_CLIP_MAP[id]?.gloss ?? id })),
 ].filter((s, i, all) => all.findIndex((x) => x.text === s.text) === i);
 
-/** `initialText` shows a converted request on first render (used for visual QA); it is not logged to history. */
-export function TextToSign({ initialText = "" }: { initialText?: string } = {}) {
+/** /text-to-sign?text=please%20help opens with that text already converted. It is not logged to the history again. Next keeps visited pages mounted, so a new link has to start the page afresh (key). */
+export function TextToSign() {
+  const text = (useSearchParams().get("text") ?? "").slice(0, MAX_CHARS);
+  return <Converter key={text} initialText={text} />;
+}
+
+function Converter({ initialText }: { initialText: string }) {
   const [input, setInput] = useState(initialText);
   const [req, setReq] = useState<LookupRequest | null>(() => (initialText.trim() ? { text: initialText.trim(), tokens: parseText(initialText.trim()), nonce: 1 } : null));
   const [playingClip, setPlayingClip] = useState(0);
@@ -126,7 +132,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
               submit(input);
             }}
           >
-            <label htmlFor="sb-text" className="font-display text-lg font-semibold text-ink">
+            <label htmlFor="sb-text" className="font-display text-xl font-semibold text-ink">
               What would you like to say?
             </label>
             <p id="sb-text-hint" className="mt-0.5 text-sm text-ink-3">
@@ -136,7 +142,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
               id="sb-text"
               value={input}
               maxLength={MAX_CHARS}
-              rows={4}
+              rows={5}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -148,7 +154,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
               placeholder="e.g. Please help"
               autoComplete="off"
               spellCheck
-              className="mt-3 block w-full resize-y rounded-[var(--radius)] border border-line-strong bg-canvas px-4 py-3 text-xl leading-relaxed text-ink transition-colors placeholder:text-ink-3/70 hover:border-ink-3 focus:border-primary focus:bg-surface focus:outline-none"
+              className="mt-4 block w-full resize-y rounded-2xl border-2 border-line-strong bg-canvas px-5 py-4 text-2xl leading-relaxed text-ink transition-[border-color,background-color,box-shadow] duration-200 placeholder:text-ink-3/80 hover:border-ink-3 focus:border-primary focus:bg-surface focus:shadow-[0_14px_34px_-18px_var(--primary)] focus:outline-none"
             />
             <div className="mt-2 flex min-h-8 flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5" aria-label="Word suggestions">
@@ -177,9 +183,9 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
               }}
             />
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button type="submit" variant="primary" size="lg" disabled={!input.trim()} className="flex-1 sm:flex-none">
-                Convert to sign
-                <ArrowRight aria-hidden="true" size={18} />
+              <Button type="submit" variant="primary" size="lg" disabled={!input.trim()} className="group w-full sm:w-auto">
+                Convert to sign language
+                <ArrowRight aria-hidden="true" size={18} className="transition-transform duration-200 group-hover:translate-x-1" />
               </Button>
               <Button
                 size="lg"
@@ -208,7 +214,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
                     setInput(ex);
                     submit(ex);
                   }}
-                  className="rounded-full border border-line-strong bg-surface px-3 py-1.5 text-sm font-semibold text-ink-2 transition-colors hover:border-primary hover:text-primary active:scale-[0.97]"
+                  className="rounded-full border border-line-strong bg-surface px-4 py-2 text-sm font-semibold text-ink-2 transition-[color,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-primary hover:text-primary active:scale-[0.97]"
                 >
                   {ex}
                 </button>
@@ -220,7 +226,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
       </div>
 
       <div className="lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
-        <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-24 xl:top-8">
+        <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-8">
           {clips.length > 0 ? (
             <SignAnimationPlayer key={`${req!.nonce}-${usingAi ? "ai" : "lib"}`} clips={clips} meta={meta} sentence={sentence} onClipChange={setPlayingClip} showDetails={clips.length === 1} />
           ) : (
@@ -298,7 +304,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
                 {aiData.notes && <p className="text-xs text-ink-3">{aiData.notes}</p>}
               </div>
             )}
-            {!aiData && <ul className="mt-3 flex flex-wrap gap-2" aria-label="Words in your text">
+            {!aiData && <ul className="stagger mt-3 flex flex-wrap gap-2" aria-label="Words in your text">
               {req.tokens.map((t, i) =>
                 t.kind === "sign" ? (
                   <li
@@ -379,8 +385,12 @@ function EmptyStage({ unsupportedOnly, loading = false }: { unsupportedOnly: boo
   if (loading) {
     return (
       <div className="flex aspect-[480/420] w-full items-center justify-center rounded-[20px] border border-line bg-stage p-8 text-center" role="status">
-        <p className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
-          <LoaderCircle aria-hidden="true" size={22} className="animate-spin text-primary" />
+        <p className="flex flex-col items-center gap-5 font-display text-lg font-semibold text-ink">
+          <span aria-hidden="true" className="flex h-12 items-center gap-1.5 text-primary">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i} className="h-full w-1.5 animate-wave-bar rounded-full bg-current" style={{ animationDelay: `${i * 110}ms` }} />
+            ))}
+          </span>
           Preparing signs with AI…
         </p>
       </div>
@@ -389,14 +399,18 @@ function EmptyStage({ unsupportedOnly, loading = false }: { unsupportedOnly: boo
   const Icon = unsupportedOnly ? Info : Play;
   return (
     <div className="overflow-hidden card">
-      <div className="flex aspect-[480/420] w-full items-center justify-center bg-stage p-8 text-center">
-        <div className="max-w-sm animate-fade">
-          <span className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-surface text-primary shadow-[0_1px_3px_rgb(45_24_120/0.12)]">
-            <Icon aria-hidden="true" size={26} />
+      <div className="relative flex aspect-[480/420] w-full items-end justify-center overflow-hidden bg-stage bg-[radial-gradient(70%_60%_at_50%_38%,var(--surface),transparent)] p-5 text-center">
+        {!unsupportedOnly && (
+          // eslint-disable-next-line @next/next/no-img-element -- one fixed, already compressed picture
+          <img src="/avatar/hello.webp" alt="" width={960} height={840} className="absolute inset-0 h-full w-full" />
+        )}
+        <div className={`relative animate-enter rounded-2xl bg-surface/95 px-5 py-4 shadow-card ${unsupportedOnly ? "my-auto max-w-sm" : "max-w-md"}`}>
+          <span className={`mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-primary-soft text-primary ${unsupportedOnly ? "" : "hidden"}`}>
+            <Icon aria-hidden="true" size={24} />
           </span>
-          <p className="font-display text-xl font-semibold text-ink">{unsupportedOnly ? "Not available in this demo vocabulary" : "The viewer is ready"}</p>
+          <p className="font-display text-xl font-semibold text-ink">{unsupportedOnly ? "Not available in this demo vocabulary" : "Ready to sign for you"}</p>
           <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
-            {unsupportedOnly ? "None of the words you typed has an animation, so nothing is shown and nothing is substituted. The list on the left says why each word was skipped." : "Type a supported word or phrase, or choose an example, and the avatar will sign it here."}
+            {unsupportedOnly ? "None of the words you typed has an animation, so nothing is shown and nothing is substituted. “How your text was matched” says why each word was skipped." : "Type a supported word or phrase, or choose an example, and the signer will show it here."}
           </p>
         </div>
       </div>

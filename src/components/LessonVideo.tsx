@@ -26,9 +26,9 @@ export function LessonVideo({ lesson }: { lesson: ReferenceLesson }) {
       onClick={() => setPlaying(true)}
       aria-label={`Play ${lesson.title} from YouTube`}
       className="group flex aspect-video w-full flex-col items-start justify-between rounded-2xl p-5 text-left text-white"
-      style={{ backgroundImage: "linear-gradient(140deg, #6a45d8, #4927b8 55%, #2d1580)" }}
+      style={{ backgroundImage: "linear-gradient(140deg, #6a34d6, #3a2bb8 55%, #17379f)" }}
     >
-      <span className="flex size-12 items-center justify-center rounded-full bg-white text-[#4927b8] transition-transform duration-200 group-hover:scale-105">
+      <span className="flex size-12 items-center justify-center rounded-full bg-white text-[#4f2bc4] transition-transform duration-200 group-hover:scale-105">
         <Play aria-hidden="true" size={20} fill="currentColor" className="ml-0.5" />
       </span>
       <span>

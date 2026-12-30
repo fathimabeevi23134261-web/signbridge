@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Camera, CircleCheck, Hand, ShieldCheck, TriangleExclamationPoint, Type, type LucideIcon } from "lucide-react";
+import { BookOpen, Camera, CircleCheck, Hand, Info, Languages, ShieldCheck, TriangleExclamationPoint, Type, type LucideIcon } from "lucide-react";
 import { Suspense } from "react";
+import { LinkButton } from "@/components/ui/link-button";
 import { PageHeader } from "@/components/ui/primitives";
 import { AboutVocabularyStats } from "@/components/VocabularyCounts";
 
@@ -22,8 +23,8 @@ function Section({ id, children }: { id: string; children: React.ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-24 card p-6 sm:p-7">
       <h2 id={`${id}-h`} className="flex items-center gap-3 text-xl font-semibold text-ink">
-        <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
-          <s.icon aria-hidden="true" size={18} />
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+          <s.icon aria-hidden="true" size={20} />
         </span>
         {s.title}
       </h2>
@@ -36,8 +37,8 @@ function Steps({ items }: { items: string[] }) {
   return (
     <ol className="grid gap-2 sm:grid-cols-2">
       {items.map((t, i) => (
-        <li key={t} className="flex gap-3 rounded-[var(--radius)] bg-canvas px-3.5 py-2.5 text-sm">
-          <span className="font-mono font-semibold text-primary">{i + 1}</span>
+        <li key={t} className="flex gap-3 rounded-2xl bg-subtle p-4 text-[0.95rem]">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[image:var(--brand)] text-xs font-semibold text-white">{i + 1}</span>
           <span>{t}</span>
         </li>
       ))}
@@ -48,16 +49,17 @@ function Steps({ items }: { items: string[] }) {
 export default function Page() {
   return (
     <>
-      <PageHeader title="What SignBridge is, and what it is not">
+      <PageHeader icon={Info} title="What SignBridge is, and what it is not">
         A final-year Computer Science prototype that demonstrates two limited communication flows between a hearing person and a person who uses Indian Sign Language (ISL).
       </PageHeader>
 
       <div className="grid gap-10 lg:grid-cols-12">
         <nav aria-label="On this page" className="hidden lg:col-span-3 lg:block">
-          <ul className="sticky top-24 space-y-1 border-l border-line">
+          <ul className="sticky top-8 space-y-1">
             {SECTIONS.map((s) => (
               <li key={s.id}>
-                <a href={`#${s.id}`} className="-ml-px block border-l-2 border-transparent py-1.5 pl-4 text-sm font-semibold text-ink-3 hover:border-primary hover:text-ink">
+                <a href={`#${s.id}`} className="flex items-center gap-2.5 rounded-[10px] px-3 py-2 text-sm font-medium text-ink-2 transition-colors hover:bg-primary-soft hover:text-primary">
+                  <s.icon aria-hidden="true" size={16} className="shrink-0" />
                   {s.title}
                 </a>
               </li>
@@ -65,12 +67,20 @@ export default function Page() {
           </ul>
         </nav>
 
-        <div className="space-y-5 lg:col-span-9">
+        <div className="stagger space-y-5 lg:col-span-9">
           <Section id="purpose">
             <p>
               SignBridge explores whether a small, honest, fully local tool can support simple exchanges: a signer shows a handshape and it appears as text; a hearing person types a word and sees it signed by an avatar. It is
               designed for demonstration and evaluation, not for everyday interpretation.
             </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <LinkButton href="/sign-to-text" icon={Camera}>
+                Try Sign to Text
+              </LinkButton>
+              <LinkButton href="/text-to-sign" icon={Languages} variant="secondary">
+                Try Text to Sign
+              </LinkButton>
+            </div>
           </Section>
 
           <Section id="sign-to-text">
@@ -93,7 +103,7 @@ export default function Page() {
                 "Typed text is normalised (lower case, punctuation removed).",
                 "Curated phrases are matched first, then single words.",
                 "Each match maps to a sign clip made of keyframes.",
-                "A procedural 3D signer (three.js, rendered on this device) plays the clips in sequence, with jointed fingers and a camera you can turn. A 2D SVG signer remains as a fallback.",
+                "A 3D signer (three.js, rendered on this device) plays the clips in sequence, with jointed fingers and a camera you can turn. A 2D SVG signer remains as a fallback.",
               ]}
             />
             <p className="text-sm">Words outside the vocabulary are reported as not available. They are never replaced by another sign.</p>

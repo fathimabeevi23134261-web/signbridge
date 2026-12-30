@@ -2,7 +2,7 @@
 
 A record of how this prototype was built and changed, the decisions taken along the way, and what is still left to verify.
 
-Last updated: 29 December 2026, 18:55
+Last updated: 30 December 2026
 
 ---
 
@@ -445,6 +445,33 @@ Measurements: `docs/DYNAMIC_SIGNS.md`.
 - The drawn 3D figure was replaced by a skinned human character (`public/avatar/signer.glb`, 1.6 MB, CC0 sources listed beside it) with 15 finger bones per hand, forearm twist and 13 face shapes, wearing a red top with the SignBridge mark.
 - `HumanRig.ts` drives it from the same resolved poses. Clips, timing, kinematics and contact points were not changed. If the file cannot load, the player falls back to the 2D signer as before.
 - Check over all 31 clips (1,504 hand poses): drawn fingertips are within 2.2 stage units of the positions in `kinematics.ts` (the head is 100 units tall).
+
+---
+
+## 4r. Phase 14: full visual upgrade, 30 Dec 2026
+
+### Requested
+A modern, premium look for every page, with animation, lessons, achievements and better navigation, while keeping the recognition, APIs, database and addresses as they were.
+
+### Built
+- **Look:** deep blue, royal purple and white in light and dark; collapsible side rail, phone menu and tab bar.
+- **Dashboard:** welcome banner with the 3D signer, live counts, recent translations, popular signs, progress and achievements.
+- **Sign to Text:** a status card, glowing frame and scan line driven by the real camera, hand tracker and models (`stage.ts`). The recognition logic was not changed.
+- **Learn:** one lesson per category, with progress and a suggested next lesson.
+- **Vocabulary and History:** pictures of every sign that move on hover, descriptions, search, deleting one entry (new `DELETE /api/history/<id>`), confirmation dialogs and a celebration for a new badge.
+- **Dependency added:** `motion`.
+
+### Found and fixed while testing
+- Opening a second `?sign=` link kept showing the first sign, because Next keeps visited pages mounted.
+- The dashboard greeting could start before the 3D model had loaded.
+
+### Verified
+- 188 unit tests pass, types are clean, ESLint has no errors (3 unused-variable warnings) and the build succeeds.
+- Clicked through in headless Chrome: navigation, favourites, celebration, theme, collapse, text conversion and deleting an entry.
+- Recorded clips played as the camera: a built-in sign (Mother) was read and signs outside the list were refused, as in the previous version.
+
+### Known weakness
+- In the same clip test a sign taught with "Teach a sign" (Doctor, saved from 3 recordings) was missed in 2 of 3 runs. The previous version missed it in 2 of 2 runs, so this is not new.
 
 ---
 

@@ -1,0 +1,129 @@
+{
+ "frames": 14,
+ "signs": {
+  "num-1": {
+   "ms": 1500,
+   "hash": "26092f26f7bd6e89"
+  },
+  "num-2": {
+   "ms": 1500,
+   "hash": "0967fb96594d77a4"
+  },
+  "num-3": {
+   "ms": 1500,
+   "hash": "91ebf197b2e9579b"
+  },
+  "num-4": {
+   "ms": 1500,
+   "hash": "274d03a9018e4870"
+  },
+  "num-5": {
+   "ms": 1500,
+   "hash": "2cccbca03057a088"
+  },
+  "hello": {
+   "ms": 2600,
+   "hash": "6c95bb9516228ed8"
+  },
+  "thank-you": {
+   "ms": 2650,
+   "hash": "4b8d095244d35f35"
+  },
+  "good": {
+   "ms": 2500,
+   "hash": "afb2c962ca403b82"
+  },
+  "yes": {
+   "ms": 2700,
+   "hash": "ffa57e5d75d6fbc3"
+  },
+  "no": {
+   "ms": 2650,
+   "hash": "0c76ff22dfd0a994"
+  },
+  "help": {
+   "ms": 2650,
+   "hash": "49b6cf2ac5b241b8"
+  },
+  "please": {
+   "ms": 2900,
+   "hash": "83a67a99678febfe"
+  },
+  "sorry": {
+   "ms": 2900,
+   "hash": "553bae62cec1b263"
+  },
+  "namaste": {
+   "ms": 2900,
+   "hash": "80e6b615d09c488d"
+  },
+  "bye": {
+   "ms": 2600,
+   "hash": "e810cbbec10462b4"
+  },
+  "me": {
+   "ms": 2400,
+   "hash": "e3a10c49b1b86393"
+  },
+  "you": {
+   "ms": 2500,
+   "hash": "3fb503a0005a381d"
+  },
+  "come": {
+   "ms": 2400,
+   "hash": "657a6c9d4fd566cc"
+  },
+  "go": {
+   "ms": 2400,
+   "hash": "efac7fe97b24ad14"
+  },
+  "sleep": {
+   "ms": 2700,
+   "hash": "e67872b8d829d256"
+  },
+  "time": {
+   "ms": 2400,
+   "hash": "a2a45396d81c99f0"
+  },
+  "phone": {
+   "ms": 2600,
+   "hash": "a639603b914da857"
+  },
+  "toilet": {
+   "ms": 2500,
+   "hash": "e01b7a826f30232d"
+  },
+  "house": {
+   "ms": 3100,
+   "hash": "b6668cd69d3c13f4"
+  },
+  "eat": {
+   "ms": 2800,
+   "hash": "b4fa63ece8a0acc5"
+  },
+  "drink": {
+   "ms": 2600,
+   "hash": "74a9f723ea707e22"
+  },
+  "doctor": {
+   "ms": 2800,
+   "hash": "3777f838cee1b5c0"
+  },
+  "stop": {
+   "ms": 2500,
+   "hash": "fc4098dba29a056e"
+  },
+  "male": {
+   "ms": 2500,
+   "hash": "8cfbaf4bfd4485df"
+  },
+  "baby": {
+   "ms": 3000,
+   "hash": "10cf11a6b216f055"
+  },
+  "what": {
+   "ms": 2600,
+   "hash": "7289266f290183ea"
+  }
+ }
+}

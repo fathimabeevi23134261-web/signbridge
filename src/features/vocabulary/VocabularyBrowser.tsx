@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import * as m from "motion/react-m";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleSlash, Database, ExternalLink, Eye, GraduationCap, Heart, LayoutGrid, List, Search, TriangleExclamationPoint, X } from "lucide-react";
@@ -10,6 +11,9 @@ import { LessonVideo } from "@/components/LessonVideo";
 import { SignThumb } from "@/components/SignThumb";
 import { HandGlyph } from "@/components/RecognitionResult/HandGlyph";
 import { AUTHORING_BASIS, SignAnimationPlayer } from "@/components/SignAnimationPlayer/SignAnimationPlayer";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LinkButton } from "@/components/ui/link-button";
+import { AnimatedNumber } from "@/components/ui/motion";
 import { Badge, Button, CapabilityBadges, Notice, Panel, SegmentedControl, Skeleton, UnsupportedBadge, ValidationBadge } from "@/components/ui/primitives";
 import { toast } from "@/components/ui/toast";
 import type { SignAnimationRow, VocabularySummary } from "@/lib/api-types";
@@ -32,6 +36,7 @@ const FACE_NAME: Record<string, string> = {
   "eyes-closed": "eyes closed",
 };
 
+const PAGE = 24;
 const DEFAULT_FILTERS: BrowseFilters = { query: "", category: "all", availability: "all", review: "all", letter: null, sort: "category" };
 
 /** Placeholder for an entry without an animation: deliberately not a hand or avatar drawing. */
@@ -44,11 +49,16 @@ function NoAnimation({ compact = false }: { compact?: boolean }) {
   );
 }
 
+/** /vocabulary?sign=<id> opens that sign. Next keeps visited pages mounted, so a new link has to start the page afresh (key). */
 export function VocabularyBrowser() {
+  const linked = useSearchParams().get("sign");
+  return <Browser key={linked} linked={linked} />;
+}
+
+function Browser({ linked }: { linked: string | null }) {
   const vocab = useResource(api.vocabulary);
   const [f, setF] = useState<BrowseFilters>(DEFAULT_FILTERS);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const linked = useSearchParams().get("sign"); // /vocabulary?sign=<id>, e.g. from the dashboard
   const [selected, setSelected] = useState<string>(linked ?? "hello");
   const [mine, setMine] = useState<"all" | "favourites" | "practised">("all");
   const favourites = useFavourites();
@@ -62,6 +72,8 @@ export function VocabularyBrowser() {
     () => filterEntries(entries, f, hasClip).filter((s) => mine === "all" || (mine === "favourites" ? favourites.includes(s.id) : !!practice[s.id])),
     [entries, f, mine, favourites, practice],
   );
+  const [limit, setLimit] = useState(PAGE);
+  const page = visible.slice(0, limit);
   const recentlyViewed = viewed.filter((id) => byId[id] && id !== selected).slice(0, 6);
 
   useEffect(() => {
@@ -99,10 +111,10 @@ export function VocabularyBrowser() {
   return (
     <div className="space-y-10">
       <div className="grid gap-8 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+        <div className="min-w-0 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[14rem] flex-1">
-              <Search aria-hidden="true" size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-3" />
+            <div className="group relative min-w-[14rem] flex-1 transition-transform duration-300 focus-within:scale-[1.012]">
+              <Search aria-hidden="true" size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-3 transition-[color,transform] duration-300 group-focus-within:scale-110 group-focus-within:text-primary" />
               <label htmlFor="sb-vsearch" className="sr-only">
                 Search the vocabulary
               </label>
@@ -112,7 +124,7 @@ export function VocabularyBrowser() {
                 value={f.query}
                 onChange={(e) => set("query", e.target.value)}
                 placeholder="Search signs"
-                className="h-13 w-full rounded-2xl border border-line-strong bg-surface pl-11 text-lg pr-3 text-ink placeholder:text-ink-3 hover:border-ink-3 focus:border-primary focus:outline-none"
+                className="h-14 w-full rounded-2xl border-2 border-line-strong bg-surface pl-12 pr-4 text-lg text-ink transition-[border-color,box-shadow] duration-300 placeholder:text-ink-3 hover:border-ink-3 focus:border-primary focus:shadow-[0_18px_40px_-20px_var(--primary)] focus:outline-none"
               />
             </div>
             <div role="radiogroup" aria-label="Layout" className="hidden rounded-[var(--radius)] bg-subtle p-1 sm:inline-flex">
@@ -130,7 +142,7 @@ export function VocabularyBrowser() {
                   aria-label={label}
                   title={label}
                   onClick={() => setLayout(v)}
-                  className={`flex size-9 items-center justify-center rounded-[7px] ${layout === v ? "bg-surface text-ink shadow-[0_1px_2px_rgb(45_24_120/0.12)]" : "text-ink-3 hover:text-ink"}`}
+                  className={`flex size-9 items-center justify-center rounded-[7px] ${layout === v ? "bg-surface text-ink shadow-[0_1px_2px_rgb(24_28_110/0.12)]" : "text-ink-3 hover:text-ink"}`}
                 >
                   <I aria-hidden="true" size={18} />
                 </button>
@@ -160,7 +172,7 @@ export function VocabularyBrowser() {
                     type="button"
                     aria-pressed={on}
                     onClick={() => set("category", c)}
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${on ? "border-primary bg-primary text-on-primary" : "border-line-strong bg-surface text-ink-2 hover:border-primary hover:text-primary"}`}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-[color,background-color,border-color,transform] duration-200 active:scale-95 ${on ? "border-primary bg-primary text-on-primary" : "border-line-strong bg-surface text-ink-2 hover:border-primary hover:text-primary"}`}
                   >
                     {c === "all" ? "All categories" : CATEGORY_LABELS[c]}
                     {n !== undefined && (
@@ -173,10 +185,12 @@ export function VocabularyBrowser() {
               );
             })}
           </ul>
-          <details className="mt-4">
-            <summary className="w-fit cursor-pointer py-1.5 text-sm font-semibold text-primary">More filters: A–Z, camera, review, sort order</summary>
+          <div className="mt-5">
+            <LetterIndex buckets={letters} value={f.letter} onChange={(l) => set("letter", l)} />
+          </div>
+          <details className="mt-3">
+            <summary className="w-fit cursor-pointer py-1.5 text-sm font-semibold text-primary">More filters: camera, review, sort order</summary>
             <div className="card mt-2 space-y-4 p-4 sm:p-5">
-              <LetterIndex buckets={letters} value={f.letter} onChange={(l) => set("letter", l)} />
               <div>
                 <label className="sr-only" htmlFor="sb-vsort">
                   Sort order
@@ -235,7 +249,7 @@ export function VocabularyBrowser() {
               <span>Loading from the local database…</span>
             ) : (
               <span>
-                Showing <b className="text-ink">{visible.length}</b> of {summary?.total ?? entries.length} entries
+                Found <b className="text-ink">{visible.length}</b> of {summary?.total ?? entries.length} entries
                 {f.letter ? ` starting with “${f.letter}”` : ""}
               </span>
             )}
@@ -256,25 +270,24 @@ export function VocabularyBrowser() {
               ))}
             </ul>
           ) : visible.length === 0 ? (
-            <div className="mt-4 rounded-[20px] border border-dashed border-line-strong px-6 py-12 text-center">
-              <p className="font-display text-lg font-semibold text-ink">{mine === "favourites" && !favourites.length ? "No favourites yet" : mine === "practised" && !Object.keys(practice).length ? "Nothing practised yet" : "No signs match these filters"}</p>
-              <p className="mt-1 text-sm text-ink-3">
-                {mine === "favourites" && !favourites.length ? "Press the heart on a sign to keep it here." : mine === "practised" && !Object.keys(practice).length ? "Signs you check on the Learn page show up here with your best score." : "Try another word, letter or category."}
-              </p>
-              <Button className="mt-4" onClick={reset}>
-                Show all signs
-              </Button>
-            </div>
+            <EmptyState
+              className="mt-4"
+              hand={mine === "favourites" ? "open" : "flat"}
+              title={mine === "favourites" && !favourites.length ? "No favourites yet" : mine === "practised" && !Object.keys(practice).length ? "Nothing practised yet" : "No signs match these filters"}
+              actions={<Button onClick={reset}>Show all signs</Button>}
+            >
+              {mine === "favourites" && !favourites.length ? "Press the heart on a sign to keep it here." : mine === "practised" && !Object.keys(practice).length ? "Signs you check on the Learn page show up here with your best score." : "Try another word, letter or category."}
+            </EmptyState>
           ) : layout === "grid" ? (
-            <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {visible.map((s) => {
+            <ul className="stagger mt-4 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+              {page.map((s) => {
                 const c = SIGN_CLIP_MAP[s.id];
                 const animated = isAnimated(s, hasClip);
                 const active = s.id === selected;
                 return (
                   <li key={s.id}>
                     <article
-                      className={`group flex h-full flex-col overflow-hidden rounded-[20px] border bg-surface transition-[border-color,box-shadow] duration-200 hover:shadow-[0_6px_18px_rgb(45_24_120/0.08)] ${active ? "border-primary ring-1 ring-primary" : "border-line"}`}
+                      className={`sign-card card card-lift flex h-full flex-col overflow-hidden ${active ? "!border-primary ring-1 ring-primary" : ""}`}
                     >
                       <div className="relative bg-stage">
                         {animated && c ? <SignThumb clip={c} /> : <NoAnimation />}
@@ -289,7 +302,8 @@ export function VocabularyBrowser() {
                           {animated ? <ValidationBadge status={s.validation_status} /> : <UnsupportedBadge reason={s.unsupported_reason} />}
                           <CapabilityBadges animation={animated} recognition={!!s.recognition_supported} />
                         </div>
-                        <p className="mt-2 text-xs text-ink-3">
+                        <p className="mt-2 line-clamp-2 text-sm leading-snug text-ink-2">{s.description}</p>
+                        <p className="mt-1.5 text-xs text-ink-3">
                           {CATEGORY_NAME[s.category]}
                           {animated && s.hands_required === 2 ? " · two hands" : ""}
                           {practice[s.id] ? ` · best ${practice[s.id].best}%` : ""}
@@ -307,7 +321,7 @@ export function VocabularyBrowser() {
             </ul>
           ) : (
             <ul className="mt-4 divide-y divide-line card">
-              {visible.map((s) => {
+              {page.map((s) => {
                 const c = SIGN_CLIP_MAP[s.id];
                 const animated = isAnimated(s, hasClip);
                 const active = s.id === selected;
@@ -337,10 +351,17 @@ export function VocabularyBrowser() {
               })}
             </ul>
           )}
+          {!loading && visible.length > limit && (
+            <div className="mt-6 text-center">
+              <Button size="lg" onClick={() => setLimit((n) => n + PAGE)}>
+                Show {Math.min(PAGE, visible.length - limit)} more signs
+              </Button>
+            </div>
+          )}
         </div>
 
-        <div className="lg:col-span-5" ref={previewRef}>
-          <div className="scroll-mt-24 lg:sticky lg:top-24 xl:top-8">
+        <div className="min-w-0 lg:col-span-5" ref={previewRef}>
+          <div className="scroll-mt-24 lg:sticky lg:top-8">
             <h2 className="mb-3 text-sm font-semibold text-ink-3">Sign details</h2>
             {loading ? (
               <Skeleton className="aspect-[480/480] w-full rounded-[20px]" />
@@ -441,7 +462,9 @@ function SummaryStrip({ s }: { s: VocabularySummary }) {
         {tiles.map(([n, label, hint]) => (
           <div key={label}>
             <dt className="text-xs font-semibold text-ink-3">{label}</dt>
-            <dd className="font-display text-2xl font-semibold tabular-nums text-ink">{n}</dd>
+            <dd className="font-display text-2xl font-semibold text-ink">
+              <AnimatedNumber value={n} />
+            </dd>
             <dd className="text-xs leading-snug text-ink-3">{hint}</dd>
           </div>
         ))}
@@ -513,9 +536,12 @@ function FavouriteButton({ sign, on, className = "" }: { sign: SignAnimationRow;
       aria-label={label}
       title={label}
       onClick={() => toast(toggleFavourite(sign.id) ? `${sign.label} added to favourites` : `${sign.label} removed from favourites`, on ? "info" : "ok")}
-      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-full transition-[color,transform] active:scale-90 ${on ? "text-primary" : "text-ink-3 hover:text-primary"} ${className}`}
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-full transition-colors ${on ? "text-[#e0315f]" : "text-ink-3 hover:text-[#e0315f]"} ${className}`}
     >
-      <Heart aria-hidden="true" size={20} fill={on ? "currentColor" : "none"} />
+      {/* the beat only follows a press: hearts already on stay still when the page opens */}
+      <m.span initial={false} animate={{ scale: on ? [1, 1.45, 0.9, 1] : 1 }} whileTap={{ scale: 0.75 }} transition={{ duration: 0.45 }} className="flex">
+        <Heart aria-hidden="true" size={20} fill={on ? "currentColor" : "none"} />
+      </m.span>
     </button>
   );
 }
@@ -523,10 +549,9 @@ function FavouriteButton({ sign, on, className = "" }: { sign: SignAnimationRow;
 function SignActions({ sign, favourite, best }: { sign: SignAnimationRow; favourite: boolean; best?: number }) {
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      <Link href={`/practice?sign=${encodeURIComponent(sign.id)}`} className="inline-flex h-11 items-center gap-2 rounded-[var(--radius)] bg-primary px-4 font-medium text-on-primary transition-colors hover:bg-primary-strong">
-        <GraduationCap aria-hidden="true" size={18} />
+      <LinkButton href={`/practice?sign=${encodeURIComponent(sign.id)}`} icon={GraduationCap}>
         Practise {sign.label}
-      </Link>
+      </LinkButton>
       <FavouriteButton sign={sign} on={favourite} className="border border-line-strong bg-surface" />
       {best !== undefined && (
         <span className="text-sm text-ink-3">
@@ -599,7 +624,7 @@ function SignDetails({ sign, clip }: { sign: SignAnimationRow; clip: SignClip })
         <CapabilityBadges animation recognition={!!sign.recognition_supported} />
       </div>
       <p className="mt-3 text-[0.95rem] leading-relaxed text-ink-2">{sign.description}</p>
-      <p className="mt-2 text-xs text-ink-3">For slow replay choose 0.25× or 0.5×; the round arrow replays from the start.</p>
+      <p className="mt-2 text-xs text-ink-3">For slow replay choose 0.25× or Slow; the round arrow replays from the start.</p>
       <dl className="mt-3 divide-y divide-line border-t border-line">
         <Row label="Category">{CATEGORY_NAME[sign.category]}</Row>
         <Row label="Movement">{sign.motion === "dynamic" ? "Movement is part of the sign" : "Held handshape"}</Row>

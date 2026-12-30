@@ -31,14 +31,21 @@ const SAMPLE_INTERVAL_MS = 40; // up to ~25 processed frames per second: a clear
 export function CameraPanel({
   onFrame,
   onStatus,
+  onHands,
   highlight,
+  scanning = false,
   overlay,
   subtitle,
   videoRef: externalVideoRef,
 }: {
   onFrame: (r: FrameResult | null) => void;
   onStatus?: (s: CameraStatus) => void;
-  highlight?: "ok" | "warn" | null;
+  /** How many hands the tracker sees. Called only when the number changes. */
+  onHands?: (count: number) => void;
+  /** Colour of the glowing frame. */
+  highlight?: "ok" | "warn" | "active" | null;
+  /** Show the moving scan line: only while something is really being looked for or read. */
+  scanning?: boolean;
   overlay?: ReactNode;
   /** Caption shown at the bottom centre of the video, like movie subtitles. */
   subtitle?: ReactNode;
@@ -62,13 +69,16 @@ export function CameraPanel({
   const [errorText, setErrorText] = useState("");
   const [mirror, setMirror] = useState(true);
   const [showLandmarks, setShowLandmarks] = useState(true);
-  const [stats, setStats] = useState({ hands: 0, ms: 0, fps: 0 });
+  const [hands, setHands] = useState(0);
+  const [stats, setStats] = useState({ ms: 0, fps: 0 });
   const onStatusRef = useRef(onStatus);
+  const onHandsRef = useRef(onHands);
 
   useEffect(() => {
     onFrameRef.current = onFrame;
     onStatusRef.current = onStatus;
-  }, [onFrame, onStatus]);
+    onHandsRef.current = onHands;
+  }, [onFrame, onStatus, onHands]);
   useEffect(() => {
     showLandmarksRef.current = showLandmarks;
     if (!showLandmarks) {
@@ -79,6 +89,17 @@ export function CameraPanel({
   useEffect(() => {
     onStatusRef.current?.(status);
   }, [status]);
+  useEffect(() => {
+    onHandsRef.current?.(hands);
+  }, [hands]);
+  // decorative page animation pauses while frames are being processed (globals.css)
+  useEffect(() => {
+    if (!active) return;
+    document.documentElement.dataset.camera = "on";
+    return () => {
+      delete document.documentElement.dataset.camera;
+    };
+  }, [active]);
 
   // Navigating away hides this route (Activity) instead of unmounting it.
   // Reset intent so the camera stays off until the user starts it again.
@@ -140,6 +161,8 @@ export function CameraPanel({
       let last = 0;
       let frames = 0;
       let msSum = 0;
+      let shown = 0; // hand count on screen; a new count must hold for a few frames
+      let differs = 0;
       let windowStart = performance.now();
       const loop = () => {
         raf = requestAnimationFrame(loop);
@@ -158,10 +181,16 @@ export function CameraPanel({
         }));
         if (showLandmarksRef.current) draw(canvas, video, hands);
         onFrameRef.current({ hands, aspect, inferenceMs: ms });
+        differs = hands.length === shown ? 0 : differs + 1;
+        if (differs >= 3) {
+          shown = hands.length;
+          differs = 0;
+          setHands(shown);
+        }
         frames += 1;
         msSum += ms;
         if (now - windowStart > 1000) {
-          setStats({ hands: hands.length, ms: msSum / frames, fps: (frames * 1000) / (now - windowStart) });
+          setStats({ ms: msSum / frames, fps: (frames * 1000) / (now - windowStart) });
           frames = 0;
           msSum = 0;
           windowStart = now;
@@ -178,6 +207,7 @@ export function CameraPanel({
       video.srcObject = null;
       canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
       onFrameRef.current(null);
+      setHands(0);
     };
   }, [active, attempt, facing]);
 
@@ -200,11 +230,12 @@ export function CameraPanel({
   };
 
   const live = status === "running" || status === "loading-model";
-  const ring = highlight === "ok" ? "ring-[3px] ring-ok" : highlight === "warn" ? "ring-[3px] ring-warn" : "ring-1 ring-line";
+  const glow = { ok: "border-success shadow-[0_18px_50px_-14px_#42c98a]", warn: "border-[#f0a52b] shadow-[0_18px_50px_-14px_#f0a52b]", active: "border-accent shadow-[0_18px_50px_-14px_#7c5cf0]" };
+  const frame = highlight ? glow[highlight] : "border-transparent shadow-card";
 
   return (
-    <section aria-label="Camera" className="overflow-hidden card">
-      <div className={`relative h-[62svh] max-h-[150vw] min-h-[320px] w-full overflow-hidden bg-night sm:h-auto sm:max-h-none sm:aspect-video ${live ? "sm:min-h-0" : "sm:min-h-[23rem]"} transition-shadow duration-200 ${ring}`}>
+    <section aria-label="Camera" className="card p-2 sm:p-2.5">
+      <div className={`relative isolate h-[62svh] max-h-[150vw] min-h-[320px] w-full overflow-hidden rounded-[16px] border-[3px] bg-night sm:h-auto sm:max-h-none sm:aspect-video ${live ? "sm:min-h-0" : "sm:min-h-[23rem]"} transition-[border-color,box-shadow] duration-300 ${frame}`}>
         <video
           ref={videoRef}
           muted
@@ -213,6 +244,11 @@ export function CameraPanel({
           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${mirror ? "-scale-x-100" : ""} ${live ? "opacity-100" : "opacity-0"}`}
         />
         <canvas ref={canvasRef} aria-hidden="true" className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />
+        {status === "running" && scanning && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 animate-scan motion-reduce:hidden">
+            <div className="h-14 -translate-y-full border-b-2 border-[#b9a8ff] bg-gradient-to-t from-[#7c5cf0]/45 to-transparent" />
+          </div>
+        )}
         {status === "running" && overlay}
         {status === "running" && subtitle && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-3 pb-4 sm:pb-6" aria-live="polite" aria-atomic="true">
@@ -231,23 +267,23 @@ export function CameraPanel({
           </div>
         )}
         {live && (
-          // No blur or looping animation here: it would be redrawn with every video frame.
+          // No blur here: it would be redrawn with every video frame. The scan line only moves (transform).
           <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3 text-sm font-semibold text-white">
             <p className="flex items-center gap-2 rounded-full bg-[#150c33]/85 px-3.5 py-1.5">
               <span aria-hidden="true" className="size-2.5 rounded-full bg-[#ff5d73]" />
               Live
             </p>
             {status === "running" && (
-              <p role="status" className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 ${stats.hands ? "bg-success text-[#06291a]" : "bg-[#150c33]/85"}`}>
+              <p role="status" className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 ${hands ? "bg-success text-[#06291a]" : "bg-[#150c33]/85"}`}>
                 <Hand aria-hidden="true" size={16} />
-                {stats.hands === 0 ? "No hands in view" : stats.hands === 1 ? "1 hand in view" : `${stats.hands} hands in view`}
+                {hands === 0 ? "No hands in view" : hands === 1 ? "1 hand in view" : `${hands} hands in view`}
               </p>
             )}
           </div>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pb-1 pt-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3" role="status" aria-live="polite">
           <span className="flex items-center gap-1.5">
             <span aria-hidden="true" className={`size-2 rounded-full ${live ? "bg-success" : status === "idle" || status === "requesting" ? "bg-ink-3" : "bg-bad"}`} />
@@ -322,8 +358,8 @@ function CameraEmptyState({ status, errorText, onStart }: { status: CameraStatus
   return (
     <div className="absolute inset-0 flex items-center justify-center p-6 text-center animate-fade">
       <div className="max-w-sm">
-        <span className={`mx-auto mb-4 flex size-16 items-center justify-center rounded-3xl ${isError ? "bg-[#4a1830] text-[#ffb3be]" : "bg-white/10 text-accent-night"}`}>
-          <Icon aria-hidden="true" size={26} className={status === "requesting" ? "animate-spin motion-reduce:animate-none" : ""} />
+        <span className={`mx-auto mb-4 flex size-20 items-center justify-center rounded-[28px] ${isError ? "bg-[#4a1830] text-[#ffb3be]" : "brand-fill"}`}>
+          <Icon aria-hidden="true" size={32} strokeWidth={1.6} className={status === "requesting" ? "animate-spin motion-reduce:animate-none" : ""} />
         </span>
         <p className="font-display text-lg font-semibold text-white">{c.title}</p>
         <p className="mt-1.5 text-sm leading-relaxed text-night-ink-2">{c.body}</p>
@@ -377,7 +413,7 @@ function draw(canvas: HTMLCanvasElement | null, video: HTMLVideoElement, hands: 
       const tip = i % 4 === 0 && i > 0;
       ctx.beginPath();
       ctx.arc(p.x * w, p.y * h, unit * (tip ? 2.8 : 2.1), 0, Math.PI * 2);
-      ctx.fillStyle = tip ? "#42c98a" : "#8b65e9";
+      ctx.fillStyle = tip ? "#42c98a" : "#7c5cf0";
       ctx.fill();
       ctx.lineWidth = unit * 0.9;
       ctx.strokeStyle = "#ffffff";
