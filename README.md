@@ -97,12 +97,12 @@ Database tables: `gesture_classes`, `gesture_samples` (landmark feature vectors 
 |---|---|---|
 | Hand Landmarker model (`hand_landmarker.task`, float16 v1) | Google MediaPipe model storage | Apache-2.0 |
 | MediaPipe Tasks Vision WASM | npm `@mediapipe/tasks-vision` | Apache-2.0 |
-| Manrope, Inter, JetBrains Mono fonts | Google Fonts through `next/font` (self-hosted at build time) | SIL OFL 1.1 |
+| Poppins, Inter, JetBrains Mono fonts | Google Fonts through `next/font` (self-hosted at build time) | SIL OFL 1.1 |
 | lucide-react icons | npm | ISC |
 | Avatar, hands and all sign animations | Authored for this project | Project's own |
 | Gesture samples | Recorded by the user on the Evaluation page | Project's own |
 
-No external sign-language dataset is used.
+The two trained recognition models use external datasets: see [the ISL alphabet and number model](docs/DATASET_GUIDE.md) and [moving ISL signs](docs/DYNAMIC_SIGNS.md). The videos and images are not redistributed.
 
 ## ISL reference videos\n\nThe Vocabulary page includes official ISLRTC topic videos for greetings and manners, plus a word-specific link to the official ISLRTC dictionary for each entry. See [ISL reference video integration](docs/ISL_REFERENCE_VIDEOS.md). These are learning references, not recognition training data.\n\n## Validation
 

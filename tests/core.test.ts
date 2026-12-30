@@ -166,6 +166,15 @@ describe("kNN, metrics and stability", () => {
     assert.ok(r.rows.includes("none"));
   });
 
+  it("stabiliser shows a clear sign after four agreeing frames, also right after movement", () => {
+    const hit = { label: "two", best: "two", confidence: 0.9, ranking: [] };
+    const moving = { label: null, best: "__moving__", confidence: 0, ranking: [] };
+    const s = new Stabiliser(8, 6);
+    for (let i = 0; i < 8; i++) s.push(moving);
+    for (let i = 0; i < 3; i++) assert.notEqual(s.push(hit).kind, "recognised");
+    assert.equal(s.push(hit).kind, "recognised");
+  });
+
   it("stabiliser needs agreement before showing a result", () => {
     const hit = { label: "two", best: "two", confidence: 0.9, ranking: [] };
     const s = new Stabiliser(10, 7);

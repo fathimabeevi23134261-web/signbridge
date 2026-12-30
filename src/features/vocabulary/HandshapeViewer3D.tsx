@@ -62,7 +62,7 @@ export function HandshapeViewer3D() {
   const name = HAND_SHAPES[shape]?.name ?? shape;
 
   return (
-    <div className="grid gap-4 rounded-[14px] border border-line bg-surface p-4 md:grid-cols-[minmax(0,30rem)_minmax(0,18rem)]">
+    <div className="grid gap-4 card p-4 md:grid-cols-[minmax(0,30rem)_minmax(0,18rem)]">
       <div className="overflow-hidden rounded-lg bg-stage">
         {!mounted ? (
           <div className="aspect-[480/420] w-full" />

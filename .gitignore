@@ -51,3 +51,6 @@ next-env.d.ts
 
 # migration backups of the local database (personal history)
 /data/backups/
+
+# raw sign-language video datasets (large, not redistributed)
+/datasets/

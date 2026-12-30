@@ -23,6 +23,12 @@ function modelChain(): string[] {
   return [...new Set([geminiModel(), ...fallbacks])];
 }
 
+// Models that just answered "over quota" (429) or "overloaded" (503) are
+// skipped for a while, so each request does not wait for the same refusals again.
+const cooldown = new Map<string, number>();
+const COOLDOWN_MS = { 429: 60_000, 503: 15_000, 500: 10_000, 404: 600_000 } as Record<number, number>;
+const SLOW_COOLDOWN_MS = 30_000;
+
 export class GeminiError extends Error {
   constructor(
     message: string,
@@ -51,14 +57,21 @@ type Reply = {
  * Sends one request and parses the JSON reply. `schema` is an OpenAPI-style
  * response schema, so the model must answer in that shape. Busy or
  * over-quota models are skipped in favour of the next one in the chain.
+ * `attemptMs`: give up on a slow model after this long and try the next one.
  */
-export async function generateJson<T>(opts: { system: string; parts: GeminiPart[]; schema: object; temperature?: number; effort?: Effort }): Promise<T> {
+export async function generateJson<T>(opts: { system: string; parts: GeminiPart[]; schema: object; temperature?: number; effort?: Effort; attemptMs?: number }): Promise<T> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new GeminiError("Gemini is not configured on the server (GEMINI_API_KEY is missing).", 503);
 
   const started = Date.now();
   let lastStatus = 0;
-  for (const model of modelChain()) {
+  const chain = modelChain();
+  const ready = chain.filter((m) => (cooldown.get(m) ?? 0) <= Date.now());
+  // all cooling down: try the one that recovers first rather than failing outright
+  const order = ready.length ? ready : [...chain].sort((a, b) => (cooldown.get(a) ?? 0) - (cooldown.get(b) ?? 0)).slice(0, 1);
+  for (const [i, model] of order.entries()) {
+    const last = i === order.length - 1;
+    const left = Math.max(5_000, TIMEOUT_MS - (Date.now() - started));
     if (Date.now() - started > TIMEOUT_MS) break;
     const body = {
       systemInstruction: { parts: [{ text: opts.system }] },
@@ -76,11 +89,16 @@ export async function generateJson<T>(opts: { system: string; parts: GeminiPart[
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(Math.max(5_000, TIMEOUT_MS - (Date.now() - started))),
+        signal: AbortSignal.timeout(opts.attemptMs && !last ? Math.min(opts.attemptMs, left) : left),
         cache: "no-store",
       });
     } catch (e) {
       const timeout = e instanceof DOMException && e.name === "TimeoutError";
+      if (timeout && !last) {
+        console.error(`[gemini] ${model} was too slow, trying the next model`);
+        cooldown.set(model, Date.now() + SLOW_COOLDOWN_MS);
+        continue;
+      }
       throw new GeminiError(timeout ? "Gemini took too long to answer. Try again." : "Could not reach Gemini. Check the server's internet connection.", 504);
     }
     const data = (await res.json().catch(() => ({}))) as Reply;
@@ -88,9 +106,11 @@ export async function generateJson<T>(opts: { system: string; parts: GeminiPart[
       // Never echo the raw upstream message to clients: it can include project ids.
       console.error(`[gemini] ${model} HTTP ${res.status}: ${data.error?.message?.slice(0, 160) ?? "unknown error"}`);
       lastStatus = res.status;
+      if (COOLDOWN_MS[res.status]) cooldown.set(model, Date.now() + COOLDOWN_MS[res.status]);
       if (res.status === 429 || res.status === 500 || res.status === 503 || res.status === 404) continue; // try the next model
       throw new GeminiError(`Gemini request failed (${res.status}).`, 502);
     }
+    cooldown.delete(model);
     if (data.promptFeedback?.blockReason) throw new GeminiError("Gemini declined this request.", 422);
     const text = (data.candidates?.[0]?.content?.parts ?? [])
       .filter((p) => !p.thought && typeof p.text === "string")

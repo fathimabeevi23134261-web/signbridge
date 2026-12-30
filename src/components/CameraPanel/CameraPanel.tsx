@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { HandLandmarker } from "@mediapipe/tasks-vision";
-import { Camera, CameraOff, Eye, EyeOff, LoaderCircle, ShieldCheck, SwitchCamera, TriangleExclamationPoint } from "lucide-react";
+import { Camera, CameraOff, Eye, EyeOff, FlipHorizontal2, Hand, LoaderCircle, ShieldCheck, SwitchCamera, TriangleExclamationPoint } from "lucide-react";
 import { HAND_CONNECTIONS } from "@/features/recognition/connections";
 import { loadHandLandmarker } from "@/features/recognition/landmarker";
 import type { Pt3 } from "@/features/recognition/features";
@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/primitives";
 
 export interface DetectedHand {
   landmarks: Pt3[];
+  /** Metric 3D landmarks (MediaPipe worldLandmarks), when the model provides them. */
+  world?: Pt3[];
   handedness: "Left" | "Right";
   score: number;
 }
@@ -22,10 +24,10 @@ export interface FrameResult {
 
 export type CameraStatus = "idle" | "requesting" | "loading-model" | "running" | "denied" | "no-camera" | "in-use" | "unsupported" | "error";
 
-const SAMPLE_INTERVAL_MS = 66; // ~15 processed frames per second is plenty for static handshapes
+const SAMPLE_INTERVAL_MS = 40; // up to ~25 processed frames per second: a clear sign settles in a few frames
 
 // Frames are read from the <video> element in memory, passed to the local
-// model, and discarded. Nothing is recorded, stored or uploaded.
+// model, and discarded. Nothing is recorded or stored here. (AI assist, when on, takes its own still frames.)
 export function CameraPanel({
   onFrame,
   onStatus,
@@ -150,6 +152,7 @@ export function CameraPanel({
         const aspect = video.videoWidth / (video.videoHeight || 1);
         const hands: DetectedHand[] = res.landmarks.map((lm, i) => ({
           landmarks: lm,
+          world: res.worldLandmarks?.[i],
           handedness: (res.handedness[i]?.[0]?.categoryName as "Left" | "Right") ?? "Right",
           score: res.handedness[i]?.[0]?.score ?? 0,
         }));
@@ -200,8 +203,8 @@ export function CameraPanel({
   const ring = highlight === "ok" ? "ring-[3px] ring-ok" : highlight === "warn" ? "ring-[3px] ring-warn" : "ring-1 ring-line";
 
   return (
-    <section aria-label="Camera" className="overflow-hidden rounded-[14px] border border-line bg-surface">
-      <div className={`relative h-[62svh] max-h-[150vw] min-h-[320px] w-full overflow-hidden bg-night sm:h-auto sm:max-h-none sm:min-h-0 sm:aspect-video transition-shadow duration-200 ${ring}`}>
+    <section aria-label="Camera" className="overflow-hidden card">
+      <div className={`relative h-[62svh] max-h-[150vw] min-h-[320px] w-full overflow-hidden bg-night sm:h-auto sm:max-h-none sm:aspect-video ${live ? "sm:min-h-0" : "sm:min-h-[23rem]"} transition-shadow duration-200 ${ring}`}>
         <video
           ref={videoRef}
           muted
@@ -228,23 +231,33 @@ export function CameraPanel({
           </div>
         )}
         {live && (
-          <p className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-xs font-semibold text-white">
-            <ShieldCheck aria-hidden="true" size={14} className="text-accent-night" />
-            Processed on this device · not recorded
-          </p>
+          // No blur or looping animation here: it would be redrawn with every video frame.
+          <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3 text-sm font-semibold text-white">
+            <p className="flex items-center gap-2 rounded-full bg-[#150c33]/85 px-3.5 py-1.5">
+              <span aria-hidden="true" className="size-2.5 rounded-full bg-[#ff5d73]" />
+              Live
+            </p>
+            {status === "running" && (
+              <p role="status" className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 ${stats.hands ? "bg-success text-[#06291a]" : "bg-[#150c33]/85"}`}>
+                <Hand aria-hidden="true" size={16} />
+                {stats.hands === 0 ? "No hands in view" : stats.hands === 1 ? "1 hand in view" : `${stats.hands} hands in view`}
+              </p>
+            )}
+          </div>
         )}
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3" role="status" aria-live="polite">
           <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className={`size-2 rounded-full ${live ? "bg-ok" : status === "idle" || status === "requesting" ? "bg-ink-3" : "bg-bad"}`} />
+            <span aria-hidden="true" className={`size-2 rounded-full ${live ? "bg-success" : status === "idle" || status === "requesting" ? "bg-ink-3" : "bg-bad"}`} />
             Camera <b className="font-semibold text-ink">{CAMERA_LABEL[status]}</b>
           </span>
           {status === "running" && (
             <>
-              <span>
-                Hands <b className="font-semibold text-ink">{stats.hands}</b>
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck aria-hidden="true" size={14} className="text-ok" />
+                Video is not recorded
               </span>
               <span className="font-mono">
                 {stats.ms.toFixed(0)} ms · {stats.fps.toFixed(0)} fps
@@ -256,8 +269,7 @@ export function CameraPanel({
           <Button size="sm" variant="ghost" icon={showLandmarks ? Eye : EyeOff} aria-pressed={showLandmarks} onClick={() => setShowLandmarks((s) => !s)}>
             Landmarks {showLandmarks ? "on" : "off"}
           </Button>
-          <Button size="sm" variant="ghost" aria-pressed={mirror} onClick={() => setMirror((m) => !m)}>
-            <span aria-hidden="true" className="font-mono text-base leading-none">⇋</span>
+          <Button size="sm" variant="ghost" icon={FlipHorizontal2} aria-pressed={mirror} onClick={() => setMirror((m) => !m)}>
             Mirror view {mirror ? "on" : "off"}
           </Button>
           {active && cameraCount > 1 && (
@@ -266,7 +278,7 @@ export function CameraPanel({
             </Button>
           )}
           {active && (
-            <Button size="sm" variant="secondary" icon={CameraOff} onClick={stop}>
+            <Button size="sm" variant="danger" icon={CameraOff} onClick={stop}>
               Stop camera
             </Button>
           )}
@@ -290,7 +302,7 @@ const CAMERA_LABEL: Record<CameraStatus, string> = {
 
 function CameraEmptyState({ status, errorText, onStart }: { status: CameraStatus; errorText: string; onStart: () => void }) {
   const content: Partial<Record<CameraStatus, { title: string; body: string }>> = {
-    idle: { title: "Camera is off", body: "Start the camera, then hold one hand about an arm’s length away. Video is analysed on this computer and is never recorded or uploaded." },
+    idle: { title: "Camera is off", body: "Hand tracking runs on this device and video is never recorded. With AI assist on, a few still frames per sign go to Google Gemini." },
     requesting: { title: "Camera permission required", body: "Your browser is asking to use the camera. Choose Allow to continue." },
     denied: {
       title: "Camera access was blocked",
@@ -310,14 +322,14 @@ function CameraEmptyState({ status, errorText, onStart }: { status: CameraStatus
   return (
     <div className="absolute inset-0 flex items-center justify-center p-6 text-center animate-fade">
       <div className="max-w-sm">
-        <span className={`mx-auto mb-4 flex size-14 items-center justify-center rounded-full ${isError ? "bg-[#3a1d1d] text-[#fca5a5]" : "bg-white/10 text-accent-night"}`}>
+        <span className={`mx-auto mb-4 flex size-16 items-center justify-center rounded-3xl ${isError ? "bg-[#4a1830] text-[#ffb3be]" : "bg-white/10 text-accent-night"}`}>
           <Icon aria-hidden="true" size={26} className={status === "requesting" ? "animate-spin motion-reduce:animate-none" : ""} />
         </span>
         <p className="font-display text-lg font-semibold text-white">{c.title}</p>
         <p className="mt-1.5 text-sm leading-relaxed text-night-ink-2">{c.body}</p>
         {status !== "requesting" && (
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Button variant="primary" icon={Camera} onClick={onStart}>
+            <Button variant="primary" size="lg" icon={Camera} onClick={onStart}>
               {status === "idle" ? "Start camera" : "Try again"}
             </Button>
             {isError && (
@@ -365,7 +377,7 @@ function draw(canvas: HTMLCanvasElement | null, video: HTMLVideoElement, hands: 
       const tip = i % 4 === 0 && i > 0;
       ctx.beginPath();
       ctx.arc(p.x * w, p.y * h, unit * (tip ? 2.8 : 2.1), 0, Math.PI * 2);
-      ctx.fillStyle = tip ? "#14b8a6" : "#0f766e";
+      ctx.fillStyle = tip ? "#42c98a" : "#8b65e9";
       ctx.fill();
       ctx.lineWidth = unit * 0.9;
       ctx.strokeStyle = "#ffffff";

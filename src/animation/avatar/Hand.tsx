@@ -15,9 +15,9 @@ export const RIG = {
   line: "#2a221d",
   // Neutral slate clothing; sleeves a step lighter than the torso so the
   // arms always separate clearly from the body.
-  torso: "#344352",
-  shirt: "#4b5d71",
-  shirtLine: "#1c2632",
+  torso: "#3f2a9a",
+  shirt: "#6247c4",
+  shirtLine: "#261866",
   hair: "#2a221d",
   stroke: 2.25,
 };

@@ -18,12 +18,12 @@ export function AiBar({ what }: { what: string }) {
     );
   }
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--radius)] border border-line bg-surface px-3 py-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 card px-4 py-3">
       <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold text-ink">
         <span className="relative inline-flex">
           <input type="checkbox" role="switch" checked={settings.enabled} onChange={(e) => setAiSettings({ enabled: e.target.checked })} className="peer sr-only" />
           <span aria-hidden="true" className="h-6 w-10 rounded-full bg-line-strong transition-colors peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/60" />
-          <span aria-hidden="true" className="absolute left-0.5 top-0.5 size-5 rounded-full bg-ink transition-transform peer-checked:translate-x-4" />
+          <span aria-hidden="true" className="absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4" />
         </span>
         <Sparkles aria-hidden="true" size={16} className="text-primary" />
         AI assist

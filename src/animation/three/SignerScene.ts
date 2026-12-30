@@ -47,16 +47,16 @@ function materials() {
     lips: new THREE.MeshPhysicalMaterial({ color: 0x9a5a50, roughness: 0.42, sheen: 0.3, sheenColor: new THREE.Color(0xffb0a0), clearcoat: 0.2 }),
     nail: new THREE.MeshPhysicalMaterial({ color: 0xe3bba6, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.2 }),
     // plain, dark but not black clothing: hands stand out, body form still reads
-    shirt: new THREE.MeshStandardMaterial({ color: 0x41546a, roughness: 0.86, metalness: 0 }),
-    collar: new THREE.MeshStandardMaterial({ color: 0x33445a, roughness: 0.9 }),
+    shirt: new THREE.MeshStandardMaterial({ color: 0x8d78d8, roughness: 0.86, metalness: 0 }),
+    collar: new THREE.MeshStandardMaterial({ color: 0x6a53bd, roughness: 0.9 }),
     hair: new THREE.MeshStandardMaterial({ color: 0x1c1511, roughness: 0.62 }),
     brow: new THREE.MeshStandardMaterial({ color: 0x221913, roughness: 0.85 }),
     sclera: new THREE.MeshPhysicalMaterial({ color: 0xf2ede6, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
     iris: new THREE.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.3 }),
     pupil: new THREE.MeshStandardMaterial({ color: 0x060404, roughness: 0.2 }),
     mouth: new THREE.MeshStandardMaterial({ color: 0x3a1714, roughness: 0.8 }),
-    trail: new THREE.MeshBasicMaterial({ color: 0x0f766e, transparent: true, opacity: 0.22, depthWrite: false }),
-    trailDone: new THREE.MeshBasicMaterial({ color: 0x0f766e, transparent: true, opacity: 0.7, depthWrite: false }),
+    trail: new THREE.MeshBasicMaterial({ color: 0x7a55e0, transparent: true, opacity: 0.22, depthWrite: false }),
+    trailDone: new THREE.MeshBasicMaterial({ color: 0x7a55e0, transparent: true, opacity: 0.7, depthWrite: false }),
   };
 }
 type Mats = ReturnType<typeof materials>;

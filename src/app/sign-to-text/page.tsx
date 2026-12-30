@@ -8,7 +8,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Sign to Text">
-        Sign to the camera. With AI assist on, any sign is read automatically; without it, six handshapes are recognised on this device.
+        Sign to the camera and read it as text. Letters, numbers and a small set of moving signs are read on this device; AI assist can read others.
       </PageHeader>
       <SignToText />
     </>

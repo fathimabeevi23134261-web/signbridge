@@ -81,7 +81,7 @@ export function Evaluation() {
     const hand = r.hands[0];
     if (!hand || now - lastSample.current < SAMPLE_EVERY_MS) return;
     lastSample.current = now;
-    buffer.current.push(analyseHand(hand.landmarks, r.aspect, hand.handedness === "Left").vector);
+    buffer.current.push(analyseHand(hand.landmarks, r.aspect, hand.handedness === "Left", hand.world).vector);
     setPhase((p) => (p.kind === "recording" ? { ...p, got: buffer.current.length } : p));
   }, []);
 

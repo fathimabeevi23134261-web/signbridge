@@ -20,7 +20,7 @@ const SECTIONS: { id: string; title: string; icon: LucideIcon }[] = [
 function Section({ id, children }: { id: string; children: React.ReactNode }) {
   const s = SECTIONS.find((x) => x.id === id)!;
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-24 rounded-[14px] border border-line bg-surface p-6 sm:p-7">
+    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-24 card p-6 sm:p-7">
       <h2 id={`${id}-h`} className="flex items-center gap-3 text-xl font-semibold text-ink">
         <span className="flex size-9 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
           <s.icon aria-hidden="true" size={18} />
@@ -79,8 +79,8 @@ export default function Page() {
                 "The webcam frame is read in memory by the browser.",
                 "MediaPipe Hand Landmarker finds 21 points per hand, on this computer.",
                 "Points are normalised relative to the wrist and palm size.",
-                "Handshape rules, or a k-nearest-neighbour model trained on your own samples, score each sign.",
-                "A confidence threshold and a 10-frame stability check decide the result.",
+                "Small trained models score ISL letters, numbers and a set of everyday moving signs. You can also use handshape rules or a model trained on your own samples.",
+                "A held sign must pass a confidence threshold and a stability check. A moving sign is read when the movement ends.",
                 "The text is shown, can be spoken or corrected, and is logged locally.",
               ]}
             />
@@ -134,8 +134,7 @@ export default function Page() {
             <ul className="list-disc space-y-1.5 pl-5">
               <li>It is not an interpreter and does not translate ISL conversations. It handles one sign, phrase or short sentence at a time.</li>
               <li>
-                The built-in recogniser works on this device and recognises isolated, preselected handshapes only. It looks at a single hand’s shape and ignores movement, location, facial expression and
-                spatial grammar, all of which ISL uses.
+                The built-in recogniser works on this device and reads isolated signs only: ISL letters, numbers and a set of everyday moving signs. It does not understand facial expression, spatial grammar or continuous signing.
               </li>
               <li>
                 <b>AI assist</b> reads a sign from camera frames taken about 0.3 s apart, so it can see some movement and both hands. Its answer is a model’s guess, not a checked reading, and it can be wrong.

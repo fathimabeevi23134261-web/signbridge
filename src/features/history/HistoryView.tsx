@@ -9,8 +9,11 @@ import type { HistoryRow } from "@/lib/api-types";
 import { api, useResource } from "@/lib/client-api";
 import { GESTURE_CLASSES } from "@/features/vocabulary/data";
 
-const LABEL: Record<string, string> = { ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])), unknown: "Not recognised", none: "Not a supported sign" };
+const LABEL: Record<string, string> = { ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])), unknown: "Not recognised", none: "Not a supported sign", I_me: "I" };
+/** Moving signs are stored by class id, e.g. "What_is_your_name". */
+const labelOf = (id: string) => LABEL[id] ?? id.replace(/_/g, " ");
 
+const PAGE = 40;
 type Filter = "all" | "recognition" | "text_to_sign";
 
 function parseUtc(sqlUtc: string) {
@@ -43,10 +46,14 @@ export function HistoryView() {
     };
   }, [rows]);
 
+  const [shown, setShown] = useState(PAGE);
+  const total = rows.filter((r) => filter === "all" || r.event_type === filter).length;
   const groups = useMemo(() => {
     const out: { label: string; rows: HistoryRow[] }[] = [];
+    let left = shown;
     for (const r of rows) {
       if (filter !== "all" && r.event_type !== filter) continue;
+      if (left-- <= 0) break;
       const d = parseUtc(r.created_at);
       const label = d ? dayLabel(d) : "Unknown date";
       const last = out.at(-1);
@@ -54,7 +61,7 @@ export function HistoryView() {
       else out.push({ label, rows: [r] });
     }
     return out;
-  }, [rows, filter]);
+  }, [rows, filter, shown]);
 
   const clear = async () => {
     try {
@@ -71,7 +78,7 @@ export function HistoryView() {
     try {
       await api.correct(row.id, label);
       res.setData((d) => (d ? { rows: d.rows.map((r) => (r.id === row.id ? { ...r, corrected_label: label } : r)) } : d));
-      toast(label === row.predicted_label ? "Marked correct" : `Corrected to “${LABEL[label] ?? label}”`);
+      toast(label === row.predicted_label ? "Marked correct" : `Corrected to “${labelOf(label)}”`);
     } catch (e) {
       toast(`Correction not saved: ${e instanceof Error ? e.message : String(e)}`, "bad");
     }
@@ -100,7 +107,7 @@ export function HistoryView() {
             ["Text lookups", stats.lookups],
           ] as const
         ).map(([k, v]) => (
-          <div key={k} className="rounded-[14px] border border-line bg-surface px-4 py-3">
+          <div key={k} className="card px-4 py-3">
             <dt className="text-xs font-semibold text-ink-3">{k}</dt>
             <dd className="mt-0.5 font-display text-2xl font-semibold tabular-nums text-ink">{loading ? <Skeleton className="mt-1 h-7 w-10" /> : v}</dd>
           </div>
@@ -122,8 +129,8 @@ export function HistoryView() {
           onChange={setFilter}
           options={[
             { value: "all", label: "All events" },
-            { value: "recognition", label: "Sign → text" },
-            { value: "text_to_sign", label: "Text → sign" },
+            { value: "recognition", label: "Sign to text" },
+            { value: "text_to_sign", label: "Text to sign" },
           ]}
         />
         <div className="flex items-center gap-2">
@@ -139,11 +146,11 @@ export function HistoryView() {
       {loading ? (
         <div className="mt-6 space-y-2" aria-hidden="true">
           {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="h-16 w-full rounded-[14px]" />
+            <Skeleton key={i} className="h-16 w-full rounded-[20px]" />
           ))}
         </div>
       ) : groups.length === 0 ? (
-        <div className="mt-6 rounded-[14px] border border-dashed border-line-strong px-6 py-14 text-center animate-fade">
+        <div className="mt-6 rounded-[20px] border border-dashed border-line-strong px-6 py-14 text-center animate-fade">
           <span className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-subtle text-ink-3">
             <CircleDot aria-hidden="true" size={22} />
           </span>
@@ -165,20 +172,28 @@ export function HistoryView() {
           {groups.map((g) => (
             <section key={g.label} aria-label={g.label}>
               <h2 className="mb-2 text-sm font-semibold text-ink-3">{g.label}</h2>
-              <ol className="divide-y divide-line rounded-[14px] border border-line bg-surface">
+              <ol className="divide-y divide-line card">
                 {g.rows.map((r) => (
                   <HistoryItem key={r.id} row={r} onCorrect={correct} />
                 ))}
               </ol>
             </section>
           ))}
+          {total > shown && (
+            <div className="text-center">
+              <Button onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, total - shown)} more</Button>
+              <p className="mt-2 text-sm text-ink-3">
+                Showing {shown} of {total}
+              </p>
+            </div>
+          )}
         </div>
       )}
 
       <dialog
         ref={dialogRef}
         aria-labelledby="clear-h"
-        className="m-auto w-[min(92vw,26rem)] rounded-[16px] border border-line bg-surface p-0 text-ink shadow-[0_20px_50px_rgb(20_35_45/0.25)] backdrop:bg-black/60"
+        className="m-auto w-[min(92vw,26rem)] card p-0 text-ink shadow-[0_20px_50px_rgb(45_24_120/0.25)] backdrop:bg-black/60"
       >
         <div className="p-6">
           <span className="mb-4 flex size-11 items-center justify-center rounded-full bg-bad-soft text-bad">
@@ -218,7 +233,7 @@ function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: Hi
 
       <div className="min-w-0 flex-1">
         {isRec ? (
-          <p className="font-semibold text-ink">{LABEL[r.predicted_label ?? "unknown"] ?? r.predicted_label}</p>
+          <p className="font-semibold text-ink">{labelOf(r.predicted_label ?? "unknown")}</p>
         ) : (
           <p className="truncate font-semibold text-ink">“{r.input_text}”</p>
         )}
@@ -292,7 +307,7 @@ function HistoryItem({ row: r, onCorrect }: { row: HistoryRow; onCorrect: (r: Hi
           </Badge>
         ) : (
           <Badge tone="bad" icon={Undo2}>
-            Corrected to {LABEL[r.corrected_label] ?? r.corrected_label}
+            Corrected to {labelOf(r.corrected_label)}
           </Badge>
         )}
       </span>

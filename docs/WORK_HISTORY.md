@@ -2,7 +2,7 @@
 
 A record of how this prototype was built and changed, the decisions taken along the way, and what is still left to verify.
 
-Last updated: 21 December 2026
+Last updated: 29 December 2026, 18:55
 
 ---
 
@@ -317,7 +317,118 @@ The user asked for every vocabulary entry to have a working animation, but only 
 
 ---
 
-## 5. Verification results (latest, 3D signer and animation audit)
+## 4k. Phase 7: moving signs on the device, 29 Dec 2026
+
+### Requested
+- Use the Kaggle Indian Dynamic Sign Language Dataset (IDSLD), only the data needed for basic communication words, and make moving signs work in the app.
+
+### Built
+- Hand landmarks were read from 272 clips (8 signers). Six words: Good Morning, Hello, Hug, Thank you, What is your name, Wrong. Five animal signs are trained as "no sign".
+- The camera stream is cut into segments (hands start moving, then rest or leave) and a small network reads each segment. No internet is needed.
+- Files: `scripts/extract-dynamic.mjs`, `scripts/train-dynamic.mjs`, `src/features/recognition/dynamic-model.ts`, `public/models/isl-dynamic.json`. Details: `docs/DYNAMIC_SIGNS.md`.
+
+### Result
+- Each signer held out in turn: 75% of clips written correctly, 1% written as a wrong word, the rest not written.
+
+---
+
+## 4l. Phase 8: complete UI/UX redesign, 29 Dec 2026
+
+This replaces the palette, fonts and "no gradients" style described in section 3.
+
+### Requested
+- A premium, accessible look: royal purple, lavender and lilac on off-white, with light and dark themes. Keep all recognition, vocabulary, animation and backend work, and connect every new element to real data.
+
+### Built
+| Area | Changes |
+|---|---|
+| Design system | New light and dark tokens in `globals.css`, Poppins headings, Inter text, new logo and icons. The animated WebGL background was replaced with plain CSS |
+| Navigation | Side rail on wide screens, top bar with menu below that, five-tab bar on phones, theme switch (light, dark, match device) |
+| Dashboard | Greeting, live status, quick links, recent and popular signs from the local history, streak, achievements, two official ISLRTC videos |
+| Sign to Text | Recognised text first, live badge, hands-in-view indicator, positioning tips |
+| Vocabulary | Category chips, favourites, recently viewed, practice scores, `?sign=` links |
+| Learn (was Practice) | Streak and progress; signs open from the Vocabulary page |
+| History, About | "Show more" paging; text corrected to match what the app does |
+
+- Learning data (favourites, streak days, scores) stays in the browser. Details: `docs/UI_DESIGN.md`.
+
+### Found and fixed while testing
+| Problem | Fix |
+|---|---|
+| Blur and a pulsing dot over the live video, on a PC short of memory: Hello was no longer read | Removed them; Hello was read again |
+| Start camera button cut off on the Learn page | The camera box has a minimum height until the camera starts |
+| Text said video is never uploaded, although AI assist sends still frames to Gemini | Text corrected |
+
+### Verified
+- 23 of 23 browser checks, no page errors, no sideways scrolling on the pages checked, text contrast checked in both themes.
+
+---
+
+## 4m. Phase 9: misread signs, 29 Dec 2026
+
+### Reported
+- "Wrong" was read as the letter G, and stray letters F appeared between signs.
+
+### Causes and fixes
+| Cause | Fix |
+|---|---|
+| Hand size came from one distance, which collapses when a hand turns side-on, so the measured shape exploded | Size is now the largest of several palm distances, with a lower limit; model retrained |
+| The letter model read hands resting at the sides as F or G (137 of 272 clips) | Hands that hang straight down are ignored (0 of 272 clips) |
+
+### Result (signers held out)
+| Sign | Before | After |
+|---|---|---|
+| Wrong | 18/32 | 23/32 |
+| What is your name | 23/32 | 26/32 |
+| Hug | 25/32 | 27/32 |
+| Good Morning | 26/32 | 27/32 |
+| Thank you | 27/32 | 27/32 |
+| Hello | 25/32 | 25/32 |
+| **All** | **75%** | **81%** |
+
+- With recorded clips played as the webcam, all six signs were read in the app. Good Morning was read as Thank you once in 9 times. Tiger, an unsupported sign, wrote nothing.
+
+---
+
+## 4n. Phase 10: more words, 29 Dec 2026 (in progress)
+
+### Requested
+- Add more basic words and train the model.
+
+### Source
+- INCLUDE (AI4Bharat; https://zenodo.org/records/4010759), signed by deaf students of St. Louis School for the Deaf, Chennai. Licence CC BY 4.0: credit is required.
+- Zenodo refused scripted access from this network, so single videos are fetched from the Kaggle copy `ravijavitharana/include50g` (same licence stated there).
+- INCLUDE has no clips for yes, no, help, please, water or food.
+
+### Words being added (22)
+Good afternoon, Good evening, Good night, How are you, Alright, I, You, Mother, Father, Friend, Doctor, House, School, Hospital, Good, Bad, Happy, Sick, Hot, Cold, Money, Medicine. Hello, Thank you and Good Morning get extra clips. Ten unrelated signs are added as "no sign" examples.
+
+### Status at 18:53
+- [x] `scripts/download-include.mjs` written; 331 of 498 videos downloaded.
+- [x] Landmark reader and training script extended to both datasets.
+- [x] App text, history and tests prepared for a longer word list (in the source, not in the running build).
+- [ ] Finish the download and landmark reading.
+- [ ] Train and test on held-out signer groups. INCLUDE does not name its signers, so a held-out person may still appear in another word's clips.
+- [ ] Remove words that are read poorly.
+- [ ] Rebuild and test in the app.
+
+The running app still uses the six-word model from Phase 9.
+
+---
+
+## 5. Verification results (latest)
+
+As of Phase 9, 29 December 2026:
+
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit` | Pass |
+| `npx eslint` | Pass, 1 warning (unused variable in `extract-dynamic.mjs`) |
+| `npm test` | 161 of 161 pass |
+| `npm run build` | Pass |
+| Camera test with recorded clips | See Phase 9 |
+
+### Earlier results (3D signer and animation audit)
 
 | Check | Result |
 |---|---|
@@ -334,12 +445,13 @@ The user asked for every vocabulary entry to have a working animation, but only 
 
 ## 6. Still to verify by hand
 
-1. **Live webcam:** go through every recognition state: permission, model loading, no hand, detecting, recognised, low confidence, unsupported, error.
-2. **Offline run (TC-01):** disconnect the network and repeat a full demo.
-3. **Phones:** layout checked only in phone-size headless screenshots; the camera features (automatic AI reading, coaching, front/back camera) have not been tried on a real phone. **3D on real GPUs and phones:** only checked with software WebGL; check frame rate and drag-to-turn on a real device.
-4. **ISL content review:** all 31 animations and 5 phrases are still *Unverified prototype*. Record reviews on the Vocabulary page, citing an ISLRTC reference or an ISL-competent reviewer.
-5. **AI signs:** every AI-generated sign is unverified; check them against the ISLRTC dictionary or a fluent signer, and remove wrong ones in Practice → AI-learned.
-6. **Accuracy:** record labelled sessions on the Evaluation page and report results along with the conditions they were measured in.
+1. **Moving signs on a real webcam:** tested only with recorded clips so far.
+2. **Live webcam:** go through every recognition state: permission, model loading, no hand, detecting, recognised, low confidence, unsupported, error.
+3. **Offline run (TC-01):** disconnect the network and repeat a full demo.
+4. **Phones:** layout checked only in phone-size headless screenshots; the camera features (automatic AI reading, coaching, front/back camera) have not been tried on a real phone. **3D on real GPUs and phones:** only checked with software WebGL; check frame rate and drag-to-turn on a real device.
+5. **ISL content review:** all 31 animations and 5 phrases are still *Unverified prototype*. Record reviews on the Vocabulary page, citing an ISLRTC reference or an ISL-competent reviewer.
+6. **AI signs:** every AI-generated sign is unverified; check them against the ISLRTC dictionary or a fluent signer, and remove wrong ones in Practice → AI-learned.
+7. **Accuracy:** record labelled sessions on the Evaluation page and report results along with the conditions they were measured in.
 
 ---
 

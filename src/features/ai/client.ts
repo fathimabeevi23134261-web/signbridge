@@ -16,7 +16,7 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 export const ai = {
   transcribe: (audio: string) => post<AiTranscription>("/api/ai/transcribe", { audio }),
   textToSign: (text: string, language: string) => post<AiTextToSign>("/api/ai/text-to-sign", { text, language }),
-  recognise: (frames: string[], language: string, context = "") => post<AiRecognition>("/api/ai/recognise", { frames, language, context }),
+  recognise: (frames: string[], language: string, context = "", hints = "") => post<AiRecognition>("/api/ai/recognise", { frames, language, context, hints }),
   coach: (frames: string[], language: string, target: { gloss: string; label: string; description: string }, localCheck = "") =>
     post<AiCoaching>("/api/ai/coach", { frames, language, target, localCheck }),
   learned: async (language?: string) => {

@@ -8,8 +8,8 @@ import { NAV, isActive } from "./nav";
 export function MobileTabBar() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Quick" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm lg:hidden">
-      <ul className="mx-auto grid max-w-xl grid-cols-4">
+    <nav aria-label="Quick" className="fixed inset-x-0 bottom-0 z-30 border-t border-line glass pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <ul className="mx-auto grid max-w-xl grid-cols-5">
         {NAV.filter((n) => n.tab).map(({ href, short, label, icon: I }) => {
           const active = isActive(pathname, href);
           return (
@@ -36,8 +36,8 @@ export function MobileTabBar() {
 /** Prerendered fallback with no active state. */
 export function MobileTabBarStatic() {
   return (
-    <nav aria-label="Quick" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] lg:hidden">
-      <ul className="mx-auto grid max-w-xl grid-cols-4">
+    <nav aria-label="Quick" className="fixed inset-x-0 bottom-0 z-30 border-t border-line glass pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <ul className="mx-auto grid max-w-xl grid-cols-5">
         {NAV.filter((n) => n.tab).map(({ href, short, icon: I }) => (
           <li key={href}>
             <Link href={href} className="flex h-16 flex-col items-center justify-center gap-1 text-[0.72rem] font-semibold text-ink-3">

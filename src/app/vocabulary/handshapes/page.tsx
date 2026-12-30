@@ -59,7 +59,7 @@ export default function Page() {
         <p className="mt-1 text-sm text-ink-3">Signer&rsquo;s right hand, shown palm toward you, back toward you, and from the thumb side.</p>
         <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {Object.values(HAND_SHAPES).map((s) => (
-            <li key={s.id} className="rounded-[14px] border border-line bg-surface p-3">
+            <li key={s.id} className="card p-3">
               <div className="grid grid-cols-3 gap-1 rounded-lg bg-stage">
                 {FACINGS.map(([f, label]) => (
                   <figure key={f} className="m-0">
@@ -84,7 +84,7 @@ export default function Page() {
         <p className="mt-1 text-sm text-ink-3">Non-manual drawing states. Which expression a sign needs must come from an ISL reference.</p>
         <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {FACE_STATES.map((f) => (
-            <li key={f} className="rounded-[14px] border border-line bg-surface p-3">
+            <li key={f} className="card p-3">
               <svg viewBox="185 52 110 112" className="block h-auto w-full rounded-lg bg-stage" role="img" aria-label={`Facial expression: ${FACE_NOTE[f]}`}>
                 <Rig pose={{ view: "avatar", right: hand("flat", "back", 160, 392), left: null, face: f, head: { rot: 0, dx: 0, dy: 0 } }} />
               </svg>

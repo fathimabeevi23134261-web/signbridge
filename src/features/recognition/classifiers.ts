@@ -11,23 +11,37 @@ export interface Prediction {
 // Each class is a handshape template: expected state of every digit.
 type Exp = 1 | 0;
 type ThumbExp = "folded" | "out" | "up";
-const TEMPLATES: Record<string, { fingers: [Exp, Exp, Exp, Exp]; thumb: ThumbExp }> = {
-  one: { fingers: [1, 0, 0, 0], thumb: "folded" },
-  two: { fingers: [1, 1, 0, 0], thumb: "folded" },
-  three: { fingers: [1, 1, 1, 0], thumb: "folded" },
-  four: { fingers: [1, 1, 1, 1], thumb: "folded" },
-  five: { fingers: [1, 1, 1, 1], thumb: "out" },
-  good: { fingers: [0, 0, 0, 0], thumb: "up" },
+// `thumbWeight` says how much the thumb matters for that class: for One–Three
+// people often let the thumb drift, so it counts little; for Four vs Five the
+// thumb is the only difference, so it counts a lot.
+const TEMPLATES: Record<string, { fingers: [Exp, Exp, Exp, Exp]; thumb: ThumbExp; thumbWeight: number }> = {
+  one: { fingers: [1, 0, 0, 0], thumb: "folded", thumbWeight: 0.5 },
+  two: { fingers: [1, 1, 0, 0], thumb: "folded", thumbWeight: 0.5 },
+  three: { fingers: [1, 1, 1, 0], thumb: "folded", thumbWeight: 0.5 },
+  four: { fingers: [1, 1, 1, 1], thumb: "folded", thumbWeight: 1.6 },
+  five: { fingers: [1, 1, 1, 1], thumb: "out", thumbWeight: 1.6 },
+  good: { fingers: [0, 0, 0, 0], thumb: "up", thumbWeight: 1.5 },
 };
 
+/** Weighted geometric mean: one clearly wrong digit pulls the score down hard. */
+function weightedGeo(values: number[], weights: number[]) {
+  let s = 0;
+  let w = 0;
+  values.forEach((v, i) => {
+    s += weights[i] * Math.log(Math.max(v, 1e-4));
+    w += weights[i];
+  });
+  return Math.exp(s / w);
+}
+
 function thumbAgreement(h: HandAnalysis, e: ThumbExp) {
-  if (e === "out") return h.thumb;
+  if (e === "out") return Math.max(h.thumb, h.thumbUp * 0.6);
   if (e === "up") return h.thumbUp;
   // folded: a slightly loose thumb is tolerated
   return 1 - Math.max(h.thumb, h.thumbUp) * 0.85;
 }
 
-const MIN_MARGIN = 0.12;
+const MIN_MARGIN = 0.1;
 
 function finalise(ranking: { label: string; score: number }[], threshold: number): Prediction {
   ranking.sort((a, b) => b.score - a.score);
@@ -43,8 +57,7 @@ export function classifyRules(h: HandAnalysis, threshold: number, enabled: strin
     .map((id) => {
       const t = TEMPLATES[id];
       const agree = [...t.fingers.map((e, i) => (e ? h.fingers[i] : 1 - h.fingers[i])), thumbAgreement(h, t.thumb)];
-      const geo = Math.exp(agree.reduce((s, v) => s + Math.log(Math.max(v, 1e-4)), 0) / agree.length);
-      return { label: id, score: geo };
+      return { label: id, score: weightedGeo(agree, [1, 1, 1, 1, t.thumbWeight]) };
     });
   return finalise(ranking, threshold);
 }

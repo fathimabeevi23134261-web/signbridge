@@ -3,41 +3,87 @@
 /*
   SignBridge design system
   ------------------------
-  Dark theme: bright teal primary on a near-black slate canvas, light ink,
-  over a dimmed liquid-metal background (see SiteBackground).
-  Contrast (WCAG AA, normal text, worst case on the lightest surface, stage):
-  ink 11.9:1, ink-3 5.3:1, primary #2DD4BF 7.6:1, ok 8.1:1, warn 8.5:1,
-  bad 5.1:1. Text on primary/bad fills uses --on-primary (#04201D), 9.2:1.
-  The accent #14B8A6 is used for non-text marks only (landmark dots, focus
-  glow, progress fill).
+  Royal purple on off-white, with a matching dark theme. Every colour in the
+  app comes from these tokens, so a theme is only a different set of values.
+  <html data-theme> is set before first paint by the script in layout.tsx.
+  Text tokens keep WCAG AA (4.5:1) on canvas, surface, subtle and stage.
+  --success (#42C98A) and --accent are for marks and fills, not for text on
+  light surfaces; --ok is the text-safe green.
 */
 :root {
-  color-scheme: dark;
-  --canvas: #0b1216;
-  --surface: #121c22;
-  --subtle: #18242c;
-  --stage: #1f2d36;
-  --line: #24333d;
-  --line-strong: #34495a;
-  --ink: #e6edf2;
-  --ink-2: #c0ccd6;
-  --ink-3: #8fa0b0;
-  --primary: #2dd4bf;
-  --primary-strong: #5eead4;
-  --primary-soft: #0f2e2c;
-  --on-primary: #04201d;
-  --accent: #14b8a6;
-  --ok: #4ade80;
-  --ok-soft: #10291a;
-  --warn: #fbbf24;
-  --warn-soft: #2e2210;
-  --bad: #f87171;
-  --bad-soft: #331616;
-  --radius: 10px;
+  color-scheme: light;
+  --canvas: #f8f7ff;
+  --surface: #ffffff;
+  --subtle: #f1edff;
+  --stage: #e9e3ff;
+  --line: #e5dffa;
+  --line-strong: #c8bdf0;
+  --ink: #1e1442;
+  --ink-2: #453a6e;
+  --ink-3: #625889;
+  --primary: #4927b8;
+  --primary-strong: #381c95;
+  --primary-soft: #ece5ff;
+  --on-primary: #ffffff;
+  --accent: #8b65e9;
+  --lilac: #dcd2ff;
+  --success: #42c98a;
+  --ok: #0f6b43;
+  --ok-soft: #dcf6e9;
+  --warn: #7a4a00;
+  --warn-soft: #fff0d2;
+  --bad: #b02234;
+  --bad-soft: #fde6ea;
+  --radius: 12px;
+  --shadow-card: 0 1px 2px rgb(45 24 120 / 0.04), 0 10px 28px -14px rgb(45 24 120 / 0.16);
+  --shadow-lift: 0 2px 4px rgb(45 24 120 / 0.05), 0 20px 40px -18px rgb(45 24 120 / 0.28);
+  --glow-1: #e6dcff;
+  --glow-2: #f0eaff;
   /* camera stage and other always-dark surfaces */
-  --night: #070c0f;
-  --night-ink-2: #cbd5e1;
-  --accent-night: #5eead4;
+  --night: #150c33;
+  --night-ink-2: #d6cdf5;
+  --accent-night: #cbb9ff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #110a28;
+  --surface: #1b1238;
+  --subtle: #261a4c;
+  --stage: #33275f;
+  --line: #31255a;
+  --line-strong: #57478f;
+  --ink: #f4f1ff;
+  --ink-2: #d2c9f0;
+  --ink-3: #b0a5d8;
+  --primary: #bba5ff;
+  --primary-strong: #d0c0ff;
+  --primary-soft: #33246c;
+  --on-primary: #1a0d45;
+  --ok: #7be3b1;
+  --ok-soft: #12372a;
+  --warn: #ffcf7a;
+  --warn-soft: #3b2a10;
+  --bad: #ff9dab;
+  --bad-soft: #44182a;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 12px 30px -16px rgb(0 0 0 / 0.6);
+  --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 22px 44px -18px rgb(0 0 0 / 0.75);
+  --glow-1: #2a1a63;
+  --glow-2: #1d1246;
+}
+
+/* The one card surface used across the app. */
+@utility card {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* Navigation that floats over scrolling content. */
+@utility glass {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
 }
 
 @theme inline {
@@ -55,6 +101,9 @@
   --color-primary-soft: var(--primary-soft);
   --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
+  --color-lilac: var(--lilac);
+  --color-success: var(--success);
+  --shadow-raised: var(--shadow-lift);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --color-warn: var(--warn);
@@ -145,7 +194,7 @@ summary,
 
 h1, h2, h3 {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 
@@ -184,10 +233,15 @@ textarea {
 .stagger > *:nth-child(4) { animation-delay: 180ms; }
 .stagger > *:nth-child(5) { animation-delay: 240ms; }
 
-/* Static placeholder: local loads are short, so no looping shimmer. */
 .skeleton {
-  background: var(--subtle);
-  border-radius: 6px;
+  background: linear-gradient(90deg, var(--subtle) 25%, var(--stage) 50%, var(--subtle) 75%) 0 0 / 200% 100%;
+  border-radius: 10px;
+  animation: var(--animate-shimmer);
+}
+
+/* Quiet scrollbars in the palette. */
+* {
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 input[type="range"] {

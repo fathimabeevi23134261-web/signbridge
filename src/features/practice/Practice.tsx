@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BookmarkCheck, Check, CircleCheck, Eye, GraduationCap, LoaderCircle, Pencil, RotateCcw, Search, Sparkles, Trash2, TriangleExclamationPoint } from "lucide-react";
-import { SIGN_CLIPS } from "@/animation/timelines/signs";
 import type { SignClip } from "@/animation/types";
 import { CameraPanel, type CameraStatus, type FrameResult } from "@/components/CameraPanel/CameraPanel";
 import { SignAnimationPlayer } from "@/components/SignAnimationPlayer/SignAnimationPlayer";
@@ -13,6 +13,8 @@ import { ai, useAiReady } from "@/features/ai/client";
 import { CaptureOverlay, useFrameCapture } from "@/features/ai/capture";
 import { growBox, type Box } from "@/features/ai/framing";
 import type { AiCoaching, LearnedSign } from "@/features/ai/types";
+import { LearnedBar, StreakWeek } from "@/features/learning/components";
+import { LEARNABLE, recordAttempt, useLearning, usePractice } from "@/features/learning/store";
 import { classifyRules } from "@/features/recognition/classifiers";
 import { analyseHand } from "@/features/recognition/features";
 import { GESTURE_CLASSES } from "@/features/vocabulary/data";
@@ -23,43 +25,7 @@ import { GESTURE_CLASSES } from "@/features/vocabulary/data";
 
 type Source = "curated" | "any" | "learned";
 
-// ---- progress (localStorage) ------------------------------------------------
-type Progress = Record<string, { best: number; attempts: number }>;
-const PKEY = "signbridge.practice";
-const plisteners = new Set<() => void>();
-let pRaw: string | null = null;
-let pCache: Progress = {};
-function readProgress(): Progress {
-  const now = localStorage.getItem(PKEY);
-  if (now !== pRaw) {
-    pRaw = now;
-    try {
-      pCache = now ? (JSON.parse(now) as Progress) : {};
-    } catch {
-      pCache = {};
-    }
-  }
-  return pCache;
-}
-function recordAttempt(id: string, score: number) {
-  const p = readProgress();
-  const cur = p[id] ?? { best: 0, attempts: 0 };
-  localStorage.setItem(PKEY, JSON.stringify({ ...p, [id]: { best: Math.max(cur.best, score), attempts: cur.attempts + 1 } }));
-  plisteners.forEach((l) => l());
-}
-const EMPTY: Progress = {};
-function useProgress(): Progress {
-  return useSyncExternalStore(
-    (cb) => {
-      plisteners.add(cb);
-      return () => plisteners.delete(cb);
-    },
-    readProgress,
-    () => EMPTY,
-  );
-}
-
-const CURATED = SIGN_CLIPS.filter((c) => c.keyframes.length > 0);
+const CURATED = LEARNABLE;
 const VERDICT: Record<AiCoaching["verdict"], { title: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
   correct: { title: "You got it!", tone: "ok" },
   almost: { title: "Almost there", tone: "warn" },
@@ -69,10 +35,12 @@ const VERDICT: Record<AiCoaching["verdict"], { title: string; tone: "ok" | "warn
 
 export function Practice() {
   const { ready: aiReady, settings } = useAiReady();
-  const progress = useProgress();
+  const progress = usePractice();
+  const learning = useLearning();
+  const linked = useSearchParams().get("sign"); // /practice?sign=<id>, from the vocabulary
   const [source, setSource] = useState<Source>("curated");
   const [query, setQuery] = useState("");
-  const [target, setTarget] = useState<SignClip | null>(null);
+  const [target, setTarget] = useState<SignClip | null>(() => CURATED.find((c) => c.id === linked) ?? null);
   const [anyWord, setAnyWord] = useState("");
   const [finding, setFinding] = useState(false);
   const [learned, setLearned] = useState<LearnedSign[] | null>(null);
@@ -162,7 +130,7 @@ export function Practice() {
         v.set("(no hand)", (v.get("(no hand)") ?? 0) + 1);
         return;
       }
-      const p = classifyRules(analyseHand(hand.landmarks, r.aspect, hand.handedness === "Left"), 0.6, GESTURE_CLASSES.map((g) => g.id));
+      const p = classifyRules(analyseHand(hand.landmarks, r.aspect, hand.handedness === "Left", hand.world), 0.6, GESTURE_CLASSES.map((g) => g.id));
       const label = p.label ?? "(unclear)";
       v.set(label, (v.get(label) ?? 0) + 1);
     },
@@ -206,8 +174,11 @@ export function Practice() {
   const best = target ? progress[target.id] : undefined;
 
   return (
-    <div className="space-y-6">
-      <AiBar what="a burst of 8 still camera frames of your attempt" />
+    <div className="space-y-8">
+      <section aria-label="Your progress" className="card grid gap-8 p-5 sm:p-7 md:grid-cols-2 md:gap-12">
+        <StreakWeek l={learning} />
+        <LearnedBar l={learning} />
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* 1. choose */}
@@ -339,7 +310,7 @@ export function Practice() {
               </div>
             </>
           ) : (
-            <div className="flex aspect-[480/420] items-center justify-center rounded-[14px] border border-dashed border-line-strong bg-surface p-6 text-center text-sm text-ink-3">
+            <div className="flex aspect-[480/420] items-center justify-center rounded-[20px] border border-dashed border-line-strong bg-surface p-6 text-center text-sm text-ink-3">
               <span>
                 <GraduationCap aria-hidden="true" size={32} className="mx-auto mb-2 text-primary" />
                 Pick a sign to see how it is made.
@@ -372,6 +343,8 @@ export function Practice() {
         </section>
       </div>
 
+      <AiBar what="a burst of 8 still camera frames of your attempt" />
+
       <Notice icon={Eye} title="How the feedback works">
         AI compares 8 still frames of your attempt with the target sign. Still frames lose some movement, so treat the score as a guide, not a grade. For the six numbered or “Good” handshapes, the on-device recogniser also checks your handshape. Always confirm signs you rely on with a fluent signer or a dictionary.
       </Notice>
@@ -383,7 +356,7 @@ function CoachCard({ coach, onWatch, onRetry, canRetry }: { coach: AiCoaching; o
   const v = VERDICT[coach.verdict];
   const ring = v.tone === "ok" ? "text-ok" : v.tone === "warn" ? "text-warn" : v.tone === "bad" ? "text-bad" : "text-ink-3";
   return (
-    <div className="mt-4 rounded-[14px] border border-line bg-surface p-4 animate-enter" aria-live="polite">
+    <div className="mt-4 card p-4 animate-enter" aria-live="polite">
       <div className="flex items-center gap-4">
         <svg viewBox="0 0 44 44" className={`size-16 shrink-0 ${ring}`} role="img" aria-label={`Score ${coach.score} out of 100`}>
           <circle cx="22" cy="22" r="19" fill="none" stroke="var(--line)" strokeWidth="4" />

@@ -1,21 +1,22 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Inter, JetBrains_Mono, Manrope } from "next/font/google";
+import { Inter, JetBrains_Mono, Poppins } from "next/font/google";
 import { SiteBackground } from "@/components/SiteBackground";
 import { Suspense } from "react";
 import { MobileTabBar, MobileTabBarStatic } from "@/components/SiteHeader/MobileTabBar";
-import { SiteHeader } from "@/components/SiteHeader/SiteHeader";
+import { Sidebar, SiteHeader } from "@/components/SiteHeader/SiteHeader";
 import { Toaster } from "@/components/ui/toast";
+import { THEME_SCRIPT } from "@/lib/theme-script";
 import "./globals.css";
 
 // next/font downloads these once at build time and serves them from this app,
 // so the running app needs no font CDN (works offline after `npm run build`).
-const heading = Manrope({ variable: "--font-heading", subsets: ["latin"], weight: ["500", "600"] });
+const heading = Poppins({ variable: "--font-heading", subsets: ["latin"], weight: ["500", "600", "700"] });
 const body = Inter({ variable: "--font-body", subsets: ["latin"] });
 const code = JetBrains_Mono({ variable: "--font-code", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "SignBridge", template: "%s · SignBridge" },
+  title: { default: "SignBridge – Bridging Communication Together", template: "%s · SignBridge" },
   description: "Two-way sign language communication and practice: sign to text, text and speech to sign, with AI help for any word.",
   appleWebApp: { capable: true, title: "SignBridge", statusBarStyle: "black-translucent" },
   icons: { icon: "/favicon.ico", apple: "/icon.svg" },
@@ -26,13 +27,19 @@ export const viewport: Viewport = {
   initialScale: 1,
   // content can extend under notches; the tab bar pads itself with safe-area insets
   viewportFit: "cover",
-  themeColor: "#0b1216",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f8f7ff" },
+    { media: "(prefers-color-scheme: dark)", color: "#110a28" },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${heading.variable} ${body.variable} ${code.variable} h-full`}>
-      <body className="flex min-h-full flex-col">
+    <html lang="en" suppressHydrationWarning className={`${heading.variable} ${body.variable} ${code.variable} h-full`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="min-h-full">
         <SiteBackground />
         <a
           href="#main"
@@ -40,6 +47,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Skip to content
         </a>
+        <div className="flex min-h-dvh">
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
         <SiteHeader />
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 outline-none sm:px-8 sm:pt-10 lg:pb-20 lg:pt-12">
           {children}
@@ -57,6 +67,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </nav>
           </div>
         </footer>
+        </div>
+        </div>
         <Suspense fallback={<MobileTabBarStatic />}>
           <MobileTabBar />
         </Suspense>

@@ -40,9 +40,9 @@ function ToastItem({ t }: { t: Toast }) {
     return () => window.clearTimeout(id);
   }, [t]);
   const Icon = t.tone === "ok" ? CircleCheck : t.tone === "bad" ? CircleExclamationPoint : Info;
-  const color = t.tone === "ok" ? "text-accent-night" : t.tone === "bad" ? "text-[#fca5a5]" : "text-night-ink-2";
+  const color = t.tone === "ok" ? "text-success" : t.tone === "bad" ? "text-[#ffb3be]" : "text-night-ink-2";
   return (
-    <li className="pointer-events-auto flex min-w-64 max-w-sm items-start gap-3 rounded-[var(--radius)] border border-line-strong bg-night px-4 py-3 text-sm text-white shadow-[0_10px_30px_rgb(20_35_45/0.25)] animate-toast">
+    <li className="pointer-events-auto flex min-w-64 max-w-sm items-start gap-3 rounded-[var(--radius)] border border-line-strong bg-night px-4 py-3 text-sm text-white shadow-[0_10px_30px_rgb(45_24_120/0.25)] animate-toast">
       <Icon aria-hidden="true" size={18} className={`mt-0.5 shrink-0 ${color}`} />
       <span className="flex-1 leading-snug">{t.text}</span>
       <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss notification" className="-m-1 rounded p-1 text-white/70 hover:text-white">

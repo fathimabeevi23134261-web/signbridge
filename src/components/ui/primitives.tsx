@@ -4,7 +4,7 @@ import { Archive, Camera, CameraOff, CircleCheck, CircleSlash, Film, Hourglass, 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variantClass: Record<Variant, string> = {
-  primary: "bg-primary text-on-primary hover:bg-primary-strong",
+  primary: "bg-primary text-on-primary shadow-[0_8px_18px_-10px_var(--primary)] hover:bg-primary-strong",
   secondary: "bg-surface text-ink border border-line-strong hover:border-ink-3 hover:bg-subtle",
   ghost: "bg-transparent text-ink-2 hover:bg-subtle hover:text-ink",
   danger: "bg-surface text-bad border border-bad/35 hover:bg-bad-soft",
@@ -164,7 +164,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(o.value)}
             className={`rounded-[7px] px-3 font-medium transition-[background-color,color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
               size === "sm" ? "h-8 text-sm" : "h-9 text-sm"
-            } ${active ? "bg-surface text-ink shadow-[0_1px_2px_rgb(20_35_45/0.12)]" : "text-ink-3 hover:text-ink"}`}
+            } ${active ? "bg-surface text-ink shadow-[0_1px_2px_rgb(45_24_120/0.12)]" : "text-ink-3 hover:text-ink"}`}
           >
             {o.label}
           </button>
@@ -200,7 +200,7 @@ export function Notice({ tone = "neutral", icon: IconCmp = Info, title, children
 
 export function Panel({ className = "", children, as: Tag = "section", ...rest }: { className?: string; children: ReactNode; as?: "section" | "div" | "aside" } & React.HTMLAttributes<HTMLElement>) {
   return (
-    <Tag className={`rounded-[16px] border border-line bg-surface ${className}`} {...rest}>
+    <Tag className={`card ${className}`} {...rest}>
       {children}
     </Tag>
   );

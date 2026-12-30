@@ -34,7 +34,7 @@ The specification suggested Python, FastAPI and scikit-learn for classification,
 | Usability | Two modes clearly separated; plain-language states; examples for every input |
 | Performance | Frames sampled at about 15 fps; inference time and fps shown; animation driven by requestAnimationFrame |
 | Reliability | Camera, model and database states are shown; API errors appear inline |
-| Accessibility | Keyboard-operable controls; visible focus; skip link; `aria-live` results; meters and radio groups use ARIA; reduced motion means no autoplay and 0.5× by default; Manrope/Inter typefaces; WCAG AA contrast palette (status never shown by colour alone) |
+| Accessibility | Keyboard-operable controls; visible focus; skip link; `aria-live` results; meters and radio groups use ARIA; reduced motion means no autoplay and 0.5× by default; Poppins/Inter typefaces; WCAG AA contrast palette (status never shown by colour alone) |
 | Privacy | See FR-11 |
 | Maintainability | Camera, landmarks, features, classification, vocabulary, animation and storage are separate modules; signs are data, not components |
 

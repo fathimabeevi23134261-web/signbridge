@@ -1,28 +1,13 @@
-"use client";
-
-import { LiquidMetalShader } from "@/components/ui/liquid-metal-shader";
-
 /**
- * Site-wide animated backdrop: a slow, teal-tinted liquid-metal surface fixed
- * behind every page, dimmed by a canvas-coloured scrim so body text keeps its
- * WCAG AA contrast. Decorative only (aria-hidden, no pointer interaction), and
- * it stops animating when the user prefers reduced motion.
+ * Soft lilac light behind every page. Plain CSS on purpose: an animated WebGL
+ * backdrop would compete with camera recognition for the graphics card.
  */
 export function SiteBackground() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
-      <LiquidMetalShader
-        className="absolute inset-0"
-        baseColor="#0b1216"
-        metalColor="#1d4a46"
-        highlightColor="#6fd3c5"
-        distortion={0.55}
-        interactive={false}
-        pixelRatio={0.75}
-        scale={1.1}
-        speed={0.35}
-      />
-      <div className="absolute inset-0 bg-canvas/80" />
-    </div>
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 -z-10 bg-canvas"
+      style={{ backgroundImage: "radial-gradient(60rem 34rem at 88% -8%, var(--glow-1), transparent 70%), radial-gradient(48rem 30rem at 8% 104%, var(--glow-2), transparent 70%)" }}
+    />
   );
 }

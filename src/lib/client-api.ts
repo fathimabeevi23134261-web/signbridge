@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { recordActivity } from "./activity";
 import type { HistoryRow, SampleRow, VocabularyResponse } from "./api-types";
 
 // Thin fetch helpers for the localhost API. All requests stay on this origin.
@@ -17,7 +18,10 @@ export const api = {
   updateSign: (id: string, review: { validation_status: string; reference_note: string; reference_source: string; reviewed_by: string }) =>
     req<{ ok: true }>(`/api/vocabulary/signs/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(review) }),
   history: (limit = 200) => req<{ rows: HistoryRow[] }>(`/api/history?limit=${limit}`),
-  logEvent: (e: Partial<HistoryRow>) => req<{ id: number }>("/api/history", { method: "POST", body: JSON.stringify(e) }),
+  logEvent: (e: Partial<HistoryRow>) => {
+    recordActivity(); // a day with a translation keeps the daily streak
+    return req<{ id: number }>("/api/history", { method: "POST", body: JSON.stringify(e) });
+  },
   correct: (id: number, corrected_label: string) => req<{ ok: true }>(`/api/history/${id}`, { method: "PATCH", body: JSON.stringify({ corrected_label }) }),
   clearHistory: () => req<{ ok: true }>("/api/history", { method: "DELETE" }),
   samples: () => req<{ rows: SampleRow[] }>("/api/samples"),

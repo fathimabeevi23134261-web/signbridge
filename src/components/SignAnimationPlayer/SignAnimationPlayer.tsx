@@ -160,7 +160,7 @@ export function SignAnimationPlayer({
 
   return (
     <div>
-      <figure className="overflow-hidden rounded-[14px] border border-line bg-surface">
+      <figure className="overflow-hidden card">
         <div className="relative bg-stage">
           {pose3d ? (
             <Avatar3D
@@ -194,7 +194,7 @@ export function SignAnimationPlayer({
                   onClick={() => avatarApi.current?.zoom(f)}
                   aria-label={label}
                   title={label}
-                  className="inline-flex size-10 items-center justify-center rounded-full bg-surface/95 text-ink-2 shadow-[0_1px_3px_rgb(20_35_45/0.18)] transition-colors hover:text-ink active:scale-95"
+                  className="inline-flex size-10 items-center justify-center rounded-full bg-surface/95 text-ink-2 shadow-[0_1px_3px_rgb(45_24_120/0.18)] transition-colors hover:text-ink active:scale-95"
                 >
                   <I aria-hidden="true" size={18} />
                 </button>
@@ -214,7 +214,7 @@ export function SignAnimationPlayer({
               <ValidationBadge status={info?.validation_status ?? "unverified"} />
             )}
           </div>
-          <figcaption className="pointer-events-none absolute bottom-3 left-3 flex items-baseline gap-2 rounded-lg bg-surface/95 px-3 py-1.5 shadow-[0_1px_3px_rgb(20_35_45/0.12)]" aria-live="polite">
+          <figcaption className="pointer-events-none absolute bottom-3 left-3 flex items-baseline gap-2 rounded-lg bg-surface/95 px-3 py-1.5 shadow-[0_1px_3px_rgb(45_24_120/0.12)]" aria-live="polite">
             <span className="font-display text-xl font-semibold text-ink">{clip.label}</span>
             <span className="font-mono text-xs text-ink-3">
               {idx + 1}/{tl.clips.length}

@@ -119,7 +119,6 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
   return (
     <div className="grid gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-x-8">
       <div className="space-y-6 lg:col-span-5 lg:row-start-1">
-        <AiBar what="your text or voice recording" />
         <Panel className="p-4 sm:p-6">
           <form
             onSubmit={(e) => {
@@ -128,7 +127,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
             }}
           >
             <label htmlFor="sb-text" className="font-display text-lg font-semibold text-ink">
-              Enter text
+              What would you like to say?
             </label>
             <p id="sb-text-hint" className="mt-0.5 text-sm text-ink-3">
               {aiReady ? "Type or speak anything. Words outside the curated vocabulary are signed by AI." : "Only words in the demo vocabulary can be signed. Press Enter to convert."}
@@ -162,7 +161,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
                     className="rounded-md bg-primary-soft px-2 py-1 text-sm font-semibold text-primary hover:bg-primary/25"
                   >
                     {m.text}
-                    {m.glosses.toLowerCase() !== m.text && <span className="ml-1 font-mono text-xs font-normal opacity-80">→ {m.glosses}</span>}
+                    {m.glosses.toLowerCase() !== m.text && <span className="ml-1 font-mono text-xs font-normal opacity-80">{m.glosses}</span>}
                   </button>
                 ))}
               </div>
@@ -217,10 +216,11 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
             </div>
           </div>
         </Panel>
+        <AiBar what="your text or voice recording" />
       </div>
 
       <div className="lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
-        <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-24">
+        <div ref={stageRef} className="scroll-mt-20 lg:sticky lg:top-24 xl:top-8">
           {clips.length > 0 ? (
             <SignAnimationPlayer key={`${req!.nonce}-${usingAi ? "ai" : "lib"}`} clips={clips} meta={meta} sentence={sentence} onClipChange={setPlayingClip} showDetails={clips.length === 1} />
           ) : (
@@ -309,7 +309,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
                     {i === currentToken && <span className="sr-only">Now signing: </span>}
                     <CircleCheck aria-hidden="true" size={15} />
                     {t.text}
-                    <span className="font-mono text-xs font-normal opacity-85">→ {t.clipIds.map((id) => SIGN_CLIP_MAP[id]?.gloss).join(" + ")}</span>
+                    <span className="font-mono text-xs font-normal opacity-85">{t.clipIds.map((id) => SIGN_CLIP_MAP[id]?.gloss).join(" + ")}</span>
                   </li>
                 ) : (
                   <li key={i} className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-warn/60 bg-warn-soft px-3 py-1.5 text-sm font-semibold text-warn">
@@ -348,7 +348,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
           </section>
         )}
 
-        <details className="rounded-[14px] border border-line bg-surface">
+        <details className="card">
           <summary className="flex h-12 cursor-pointer list-none items-center justify-between px-5 text-sm font-semibold text-ink">
             Supported words and phrases
             <span className="text-xs font-normal text-ink-3">{SUGGESTIONS.length} words and phrases</span>
@@ -378,7 +378,7 @@ export function TextToSign({ initialText = "" }: { initialText?: string } = {}) 
 function EmptyStage({ unsupportedOnly, loading = false }: { unsupportedOnly: boolean; loading?: boolean }) {
   if (loading) {
     return (
-      <div className="flex aspect-[480/420] w-full items-center justify-center rounded-[14px] border border-line bg-stage p-8 text-center" role="status">
+      <div className="flex aspect-[480/420] w-full items-center justify-center rounded-[20px] border border-line bg-stage p-8 text-center" role="status">
         <p className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink">
           <LoaderCircle aria-hidden="true" size={22} className="animate-spin text-primary" />
           Preparing signs with AI…
@@ -388,10 +388,10 @@ function EmptyStage({ unsupportedOnly, loading = false }: { unsupportedOnly: boo
   }
   const Icon = unsupportedOnly ? Info : Play;
   return (
-    <div className="overflow-hidden rounded-[14px] border border-line bg-surface">
+    <div className="overflow-hidden card">
       <div className="flex aspect-[480/420] w-full items-center justify-center bg-stage p-8 text-center">
         <div className="max-w-sm animate-fade">
-          <span className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-surface text-primary shadow-[0_1px_3px_rgb(20_35_45/0.12)]">
+          <span className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-surface text-primary shadow-[0_1px_3px_rgb(45_24_120/0.12)]">
             <Icon aria-hidden="true" size={26} />
           </span>
           <p className="font-display text-xl font-semibold text-ink">{unsupportedOnly ? "Not available in this demo vocabulary" : "The viewer is ready"}</p>

@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
-import { CircleSlash, Database, Eye, LayoutGrid, List, Search, TriangleExclamationPoint, X } from "lucide-react";
-import { Rig, STAGE } from "@/animation/avatar/Avatar";
-import { compileTimeline, resolvePose } from "@/animation/timeline";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CircleSlash, Database, ExternalLink, Eye, GraduationCap, Heart, LayoutGrid, List, Search, TriangleExclamationPoint, X } from "lucide-react";
 import { SIGN_CLIP_MAP } from "@/animation/timelines/signs";
-import { CATEGORY_LABELS, SIGN_CATEGORIES, type SignCategory, type SignClip } from "@/animation/types";
+import { CATEGORY_LABELS, SIGN_CATEGORIES, type SignClip } from "@/animation/types";
+import { LessonVideo } from "@/components/LessonVideo";
+import { SignThumb } from "@/components/SignThumb";
 import { HandGlyph } from "@/components/RecognitionResult/HandGlyph";
 import { AUTHORING_BASIS, SignAnimationPlayer } from "@/components/SignAnimationPlayer/SignAnimationPlayer";
 import { Badge, Button, CapabilityBadges, Notice, Panel, SegmentedControl, Skeleton, UnsupportedBadge, ValidationBadge } from "@/components/ui/primitives";
 import { toast } from "@/components/ui/toast";
 import type { SignAnimationRow, VocabularySummary } from "@/lib/api-types";
 import { api, useResource } from "@/lib/client-api";
+import { LEARNED_SCORE } from "@/features/learning/progress";
+import { recordViewed, toggleFavourite, useFavourites, usePractice, useViewed } from "@/features/learning/store";
+import { ISLRTC_DICTIONARY_SEARCH, referenceLessonFor } from "./reference";
 import { filterEntries, isAnimated, letterIndex, type Availability, type BrowseFilters, type ReviewFilter, type SortOrder } from "./browse";
 
 const CATEGORY_NAME: Record<string, string> = CATEGORY_LABELS;
@@ -30,20 +34,6 @@ const FACE_NAME: Record<string, string> = {
 
 const DEFAULT_FILTERS: BrowseFilters = { query: "", category: "all", availability: "all", review: "all", letter: null, sort: "category" };
 
-/** Static still from the middle of a clip, drawn by the same rig as the player. */
-function SignThumb({ clip }: { clip: SignClip }) {
-  const pose = useMemo(() => {
-    const tl = compileTimeline([clip]);
-    const span = tl.clips[0];
-    return resolvePose(tl, (span.start + span.end) / 2);
-  }, [clip]);
-  return (
-    <svg viewBox={`0 0 ${STAGE.w} ${STAGE.h}`} className="block h-auto w-full" aria-hidden="true">
-      <Rig pose={pose} />
-    </svg>
-  );
-}
-
 /** Placeholder for an entry without an animation: deliberately not a hand or avatar drawing. */
 function NoAnimation({ compact = false }: { compact?: boolean }) {
   return (
@@ -58,21 +48,39 @@ export function VocabularyBrowser() {
   const vocab = useResource(api.vocabulary);
   const [f, setF] = useState<BrowseFilters>(DEFAULT_FILTERS);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [selected, setSelected] = useState<string>("hello");
+  const linked = useSearchParams().get("sign"); // /vocabulary?sign=<id>, e.g. from the dashboard
+  const [selected, setSelected] = useState<string>(linked ?? "hello");
+  const [mine, setMine] = useState<"all" | "favourites" | "practised">("all");
+  const favourites = useFavourites();
+  const viewed = useViewed();
+  const practice = usePractice();
   const previewRef = useRef<HTMLDivElement>(null);
   const set = <K extends keyof BrowseFilters>(k: K, v: BrowseFilters[K]) => setF((p) => ({ ...p, [k]: v }));
   const entries = useMemo(() => vocab.data?.signs ?? [], [vocab.data]);
   const byId = useMemo(() => Object.fromEntries(entries.map((s) => [s.id, s])) as Record<string, SignAnimationRow>, [entries]);
-  const visible = useMemo(() => filterEntries(entries, f, hasClip), [entries, f]);
+  const visible = useMemo(
+    () => filterEntries(entries, f, hasClip).filter((s) => mine === "all" || (mine === "favourites" ? favourites.includes(s.id) : !!practice[s.id])),
+    [entries, f, mine, favourites, practice],
+  );
+  const recentlyViewed = viewed.filter((id) => byId[id] && id !== selected).slice(0, 6);
+
+  useEffect(() => {
+    if (linked) recordViewed(linked);
+  }, [linked]);
   const letters = useMemo(() => letterIndex(entries, hasClip), [entries]);
   const summary = vocab.data?.summary;
   const sel = byId[selected];
   const selClip = sel && isAnimated(sel, hasClip) ? SIGN_CLIP_MAP[selected] : undefined;
   const clips = useMemo(() => (selClip ? [selClip] : []), [selClip]);
-  const filtered = JSON.stringify(f) !== JSON.stringify(DEFAULT_FILTERS);
+  const filtered = mine !== "all" || JSON.stringify(f) !== JSON.stringify(DEFAULT_FILTERS);
+  const reset = () => {
+    setF(DEFAULT_FILTERS);
+    setMine("all");
+  };
 
   const view = (id: string) => {
     setSelected(id);
+    recordViewed(id);
     if (window.matchMedia("(max-width: 1023px)").matches) previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
@@ -90,15 +98,11 @@ export function VocabularyBrowser() {
 
   return (
     <div className="space-y-10">
-      {summary ? <SummaryStrip s={summary} /> : <Skeleton className="h-24 w-full rounded-[14px]" />}
-
-      <LetterIndex buckets={letters} value={f.letter} onChange={(l) => set("letter", l)} />
-
       <div className="grid gap-8 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[14rem] flex-1">
-              <Search aria-hidden="true" size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />
+              <Search aria-hidden="true" size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-3" />
               <label htmlFor="sb-vsearch" className="sr-only">
                 Search the vocabulary
               </label>
@@ -107,8 +111,8 @@ export function VocabularyBrowser() {
                 type="search"
                 value={f.query}
                 onChange={(e) => set("query", e.target.value)}
-                placeholder="Search by word, phrase or gloss"
-                className="h-11 w-full rounded-[var(--radius)] border border-line-strong bg-surface pl-10 pr-3 text-ink placeholder:text-ink-3 hover:border-ink-3 focus:border-primary focus:outline-none"
+                placeholder="Search signs"
+                className="h-13 w-full rounded-2xl border border-line-strong bg-surface pl-11 text-lg pr-3 text-ink placeholder:text-ink-3 hover:border-ink-3 focus:border-primary focus:outline-none"
               />
             </div>
             <div role="radiogroup" aria-label="Layout" className="hidden rounded-[var(--radius)] bg-subtle p-1 sm:inline-flex">
@@ -126,7 +130,7 @@ export function VocabularyBrowser() {
                   aria-label={label}
                   title={label}
                   onClick={() => setLayout(v)}
-                  className={`flex size-9 items-center justify-center rounded-[7px] ${layout === v ? "bg-surface text-ink shadow-[0_1px_2px_rgb(20_35_45/0.12)]" : "text-ink-3 hover:text-ink"}`}
+                  className={`flex size-9 items-center justify-center rounded-[7px] ${layout === v ? "bg-surface text-ink shadow-[0_1px_2px_rgb(45_24_120/0.12)]" : "text-ink-3 hover:text-ink"}`}
                 >
                   <I aria-hidden="true" size={18} />
                 </button>
@@ -134,54 +138,97 @@ export function VocabularyBrowser() {
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <label className="sr-only" htmlFor="sb-vcat">
-              Category
-            </label>
-            <select id="sb-vcat" value={f.category} onChange={(e) => set("category", e.target.value as SignCategory | "all")} className={selectClass}>
-              <option value="all">All categories</option>
-              {SIGN_CATEGORIES.map((c) => {
-                const n = summary?.byCategory[c];
-                return (
-                  <option key={c} value={c}>
-                    {CATEGORY_LABELS[c]} ({n ? `${n.animated} animated · ${n.unsupported} unsupported` : "0"})
-                  </option>
-                );
-              })}
-            </select>
-            <label className="sr-only" htmlFor="sb-vsort">
-              Sort order
-            </label>
-            <select id="sb-vsort" value={f.sort} onChange={(e) => set("sort", e.target.value as SortOrder)} className={selectClass}>
-              <option value="category">Sort by category</option>
-              <option value="az">Sort A–Z</option>
-            </select>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <SegmentedControl<Availability>
-              size="sm"
-              label="Availability"
-              value={f.availability}
-              onChange={(v) => set("availability", v)}
+          <div className="mt-4">
+            <SegmentedControl
+              label="Which signs"
+              value={mine}
+              onChange={setMine}
               options={[
-                { value: "all", label: "All" },
-                { value: "animated", label: "Animated" },
-                { value: "camera", label: "Camera" },
-                { value: "unsupported", label: "Unsupported" },
-              ]}
-            />
-            <SegmentedControl<ReviewFilter>
-              size="sm"
-              label="Review status"
-              value={f.review}
-              onChange={(v) => set("review", v)}
-              options={[
-                { value: "all", label: "Any review" },
-                { value: "verified", label: "Reviewed" },
-                { value: "unverified", label: "Unverified" },
+                { value: "all", label: "All signs" },
+                { value: "favourites", label: `Favourites${favourites.length ? ` (${favourites.length})` : ""}` },
+                { value: "practised", label: "Practised" },
               ]}
             />
           </div>
+          <ul className="mt-4 flex flex-wrap gap-2" aria-label="Categories">
+            {(["all", ...SIGN_CATEGORIES] as const).map((c) => {
+              const n = c === "all" ? summary?.animated : summary?.byCategory[c]?.animated;
+              const on = f.category === c;
+              return (
+                <li key={c}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set("category", c)}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${on ? "border-primary bg-primary text-on-primary" : "border-line-strong bg-surface text-ink-2 hover:border-primary hover:text-primary"}`}
+                  >
+                    {c === "all" ? "All categories" : CATEGORY_LABELS[c]}
+                    {n !== undefined && (
+                      <span className="tabular-nums opacity-75" title="Signs with an animation">
+                        {n}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <details className="mt-4">
+            <summary className="w-fit cursor-pointer py-1.5 text-sm font-semibold text-primary">More filters: A–Z, camera, review, sort order</summary>
+            <div className="card mt-2 space-y-4 p-4 sm:p-5">
+              <LetterIndex buckets={letters} value={f.letter} onChange={(l) => set("letter", l)} />
+              <div>
+                <label className="sr-only" htmlFor="sb-vsort">
+                  Sort order
+                </label>
+                <select id="sb-vsort" value={f.sort} onChange={(e) => set("sort", e.target.value as SortOrder)} className={selectClass}>
+                  <option value="category">Sort by category</option>
+                  <option value="az">Sort A–Z</option>
+                </select>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <SegmentedControl<Availability>
+                  size="sm"
+                  label="Availability"
+                  value={f.availability}
+                  onChange={(v) => set("availability", v)}
+                  options={[
+                    { value: "all", label: "All" },
+                    { value: "animated", label: "Animated" },
+                    { value: "camera", label: "Camera" },
+                    { value: "unsupported", label: "Unsupported" },
+                  ]}
+                />
+                <SegmentedControl<ReviewFilter>
+                  size="sm"
+                  label="Review status"
+                  value={f.review}
+                  onChange={(v) => set("review", v)}
+                  options={[
+                    { value: "all", label: "Any review" },
+                    { value: "verified", label: "Reviewed" },
+                    { value: "unverified", label: "Unverified" },
+                  ]}
+                />
+              </div>
+            </div>
+          </details>
+          {recentlyViewed.length > 0 && !filtered && (
+            <section className="mt-6" aria-labelledby="viewed-h">
+              <h2 id="viewed-h" className="text-sm font-semibold text-ink-2">
+                Recently viewed
+              </h2>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {recentlyViewed.map((id) => (
+                  <li key={id}>
+                    <button type="button" onClick={() => view(id)} className="inline-flex h-10 items-center rounded-full bg-primary-soft px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary">
+                      {byId[id].label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <div className="mt-4 flex min-h-6 items-center justify-between gap-3 text-sm text-ink-3" aria-live="polite">
             {loading ? (
@@ -193,7 +240,7 @@ export function VocabularyBrowser() {
               </span>
             )}
             {filtered && (
-              <button type="button" onClick={() => setF(DEFAULT_FILTERS)} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+              <button type="button" onClick={reset} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
                 <X aria-hidden="true" size={14} /> Reset filters
               </button>
             )}
@@ -202,16 +249,21 @@ export function VocabularyBrowser() {
           {loading ? (
             <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-hidden="true">
               {Array.from({ length: 6 }, (_, i) => (
-                <li key={i} className="rounded-[14px] border border-line bg-surface p-2">
+                <li key={i} className="card p-2">
                   <Skeleton className="aspect-[480/420] w-full" />
                   <Skeleton className="mx-2 mb-2 mt-3 h-4 w-2/3" />
                 </li>
               ))}
             </ul>
           ) : visible.length === 0 ? (
-            <div className="mt-4 rounded-[14px] border border-dashed border-line-strong px-6 py-12 text-center">
-              <p className="font-display text-lg font-semibold text-ink">No entries match these filters</p>
-              <p className="mt-1 text-sm text-ink-3">Try another word, letter or category, or reset the filters.</p>
+            <div className="mt-4 rounded-[20px] border border-dashed border-line-strong px-6 py-12 text-center">
+              <p className="font-display text-lg font-semibold text-ink">{mine === "favourites" && !favourites.length ? "No favourites yet" : mine === "practised" && !Object.keys(practice).length ? "Nothing practised yet" : "No signs match these filters"}</p>
+              <p className="mt-1 text-sm text-ink-3">
+                {mine === "favourites" && !favourites.length ? "Press the heart on a sign to keep it here." : mine === "practised" && !Object.keys(practice).length ? "Signs you check on the Learn page show up here with your best score." : "Try another word, letter or category."}
+              </p>
+              <Button className="mt-4" onClick={reset}>
+                Show all signs
+              </Button>
             </div>
           ) : layout === "grid" ? (
             <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -222,9 +274,12 @@ export function VocabularyBrowser() {
                 return (
                   <li key={s.id}>
                     <article
-                      className={`group flex h-full flex-col overflow-hidden rounded-[14px] border bg-surface transition-[border-color,box-shadow] duration-200 hover:shadow-[0_6px_18px_rgb(20_35_45/0.08)] ${active ? "border-primary ring-1 ring-primary" : "border-line"}`}
+                      className={`group flex h-full flex-col overflow-hidden rounded-[20px] border bg-surface transition-[border-color,box-shadow] duration-200 hover:shadow-[0_6px_18px_rgb(45_24_120/0.08)] ${active ? "border-primary ring-1 ring-primary" : "border-line"}`}
                     >
-                      <div className="bg-stage">{animated && c ? <SignThumb clip={c} /> : <NoAnimation />}</div>
+                      <div className="relative bg-stage">
+                        {animated && c ? <SignThumb clip={c} /> : <NoAnimation />}
+                        <FavouriteButton sign={s} on={favourites.includes(s.id)} className="absolute right-2 top-2 bg-surface/90" />
+                      </div>
                       <div className="flex flex-1 flex-col p-3">
                         <div className="flex items-baseline justify-between gap-2">
                           <h3 className={`font-display font-semibold ${animated ? "text-ink" : "text-ink-2"}`}>{s.label}</h3>
@@ -237,6 +292,7 @@ export function VocabularyBrowser() {
                         <p className="mt-2 text-xs text-ink-3">
                           {CATEGORY_NAME[s.category]}
                           {animated && s.hands_required === 2 ? " · two hands" : ""}
+                          {practice[s.id] ? ` · best ${practice[s.id].best}%` : ""}
                         </p>
                         <div className="mt-auto pt-3">
                           <Button size="sm" variant={active ? "primary" : "secondary"} icon={Eye} className="w-full" aria-pressed={active} onClick={() => view(s.id)}>
@@ -250,7 +306,7 @@ export function VocabularyBrowser() {
               })}
             </ul>
           ) : (
-            <ul className="mt-4 divide-y divide-line rounded-[14px] border border-line bg-surface">
+            <ul className="mt-4 divide-y divide-line card">
               {visible.map((s) => {
                 const c = SIGN_CLIP_MAP[s.id];
                 const animated = isAnimated(s, hasClip);
@@ -270,7 +326,8 @@ export function VocabularyBrowser() {
                     <span className="hidden flex-wrap justify-end gap-1 md:flex">
                       <CapabilityBadges animation={animated} recognition={!!s.recognition_supported} />
                     </span>
-                    {animated ? <ValidationBadge status={s.validation_status} /> : <UnsupportedBadge reason={s.unsupported_reason} />}
+                    <span className="hidden sm:block">{animated ? <ValidationBadge status={s.validation_status} /> : <UnsupportedBadge reason={s.unsupported_reason} />}</span>
+                    <FavouriteButton sign={s} on={favourites.includes(s.id)} />
                     <Button size="sm" variant={active ? "primary" : "ghost"} icon={Eye} aria-pressed={active} onClick={() => view(s.id)}>
                       <span className="hidden sm:inline">{active ? "Viewing" : animated ? "View" : "Details"}</span>
                       <span className="sr-only sm:hidden">View {s.label}</span>
@@ -283,13 +340,14 @@ export function VocabularyBrowser() {
         </div>
 
         <div className="lg:col-span-5" ref={previewRef}>
-          <div className="scroll-mt-24 lg:sticky lg:top-24">
+          <div className="scroll-mt-24 lg:sticky lg:top-24 xl:top-8">
             <h2 className="mb-3 text-sm font-semibold text-ink-3">Sign details</h2>
             {loading ? (
-              <Skeleton className="aspect-[480/480] w-full rounded-[14px]" />
+              <Skeleton className="aspect-[480/480] w-full rounded-[20px]" />
             ) : sel && selClip ? (
               <>
                 <SignAnimationPlayer key={selected} clips={clips} meta={byId} showDetails={false} />
+                <SignActions sign={sel} favourite={favourites.includes(sel.id)} best={practice[sel.id]?.best} />
                 <SignDetails sign={sel} clip={selClip} />
                 <ISLReferencePanel sign={sel} />
                 <ReviewForm key={`${selected}-${sel.validation_status}`} sign={sel} onSaved={vocab.reload} />
@@ -306,6 +364,8 @@ export function VocabularyBrowser() {
         </div>
       </div>
 
+      {summary && <SummaryStrip s={summary} />}
+
       {vocab.data && (
         <div className="grid gap-10 border-t border-line pt-10 lg:grid-cols-2">
           <section aria-labelledby="phr-h">
@@ -319,7 +379,7 @@ export function VocabularyBrowser() {
               </Link>{" "}
               for every handshape and expression the signer can draw.
             </p>
-            <ul className="mt-4 divide-y divide-line rounded-[14px] border border-line bg-surface">
+            <ul className="mt-4 divide-y divide-line card">
               {vocab.data.phrases.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <span className="font-semibold text-ink">“{p.phrase}”</span>
@@ -339,7 +399,7 @@ export function VocabularyBrowser() {
             <p className="mt-1 text-sm text-ink-3">
               Static handshapes used by Sign to Text. This list is separate from the animation library: an animated sign is not recognisable unless it appears here.
             </p>
-            <ul className="mt-4 divide-y divide-line rounded-[14px] border border-line bg-surface">
+            <ul className="mt-4 divide-y divide-line card">
               {vocab.data.gestures.map((g) => (
                 <li key={g.id} className="flex items-center gap-3 px-4 py-2.5">
                   <HandGlyph gesture={g.id} size={36} />
@@ -374,14 +434,14 @@ function SummaryStrip({ s }: { s: VocabularySummary }) {
   ];
   return (
     <section aria-labelledby="sum-h">
-      <h2 id="sum-h" className="sr-only">
-        Vocabulary summary
+      <h2 id="sum-h" className="mb-4 text-xl font-semibold text-ink">
+        What is in the vocabulary
       </h2>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="card grid grid-cols-2 gap-x-6 gap-y-5 p-5 sm:grid-cols-3 sm:p-6 lg:grid-cols-6">
         {tiles.map(([n, label, hint]) => (
-          <div key={label} className="rounded-[14px] border border-line bg-surface px-4 py-3">
+          <div key={label}>
             <dt className="text-xs font-semibold text-ink-3">{label}</dt>
-            <dd className="font-mono text-2xl font-semibold tabular-nums text-ink">{n}</dd>
+            <dd className="font-display text-2xl font-semibold tabular-nums text-ink">{n}</dd>
             <dd className="text-xs leading-snug text-ink-3">{hint}</dd>
           </div>
         ))}
@@ -444,6 +504,39 @@ function LetterIndex({ buckets, value, onChange }: { buckets: ReturnType<typeof 
   );
 }
 
+function FavouriteButton({ sign, on, className = "" }: { sign: SignAnimationRow; on: boolean; className?: string }) {
+  const label = on ? `Remove ${sign.label} from favourites` : `Add ${sign.label} to favourites`;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      onClick={() => toast(toggleFavourite(sign.id) ? `${sign.label} added to favourites` : `${sign.label} removed from favourites`, on ? "info" : "ok")}
+      className={`inline-flex size-11 shrink-0 items-center justify-center rounded-full transition-[color,transform] active:scale-90 ${on ? "text-primary" : "text-ink-3 hover:text-primary"} ${className}`}
+    >
+      <Heart aria-hidden="true" size={20} fill={on ? "currentColor" : "none"} />
+    </button>
+  );
+}
+
+function SignActions({ sign, favourite, best }: { sign: SignAnimationRow; favourite: boolean; best?: number }) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      <Link href={`/practice?sign=${encodeURIComponent(sign.id)}`} className="inline-flex h-11 items-center gap-2 rounded-[var(--radius)] bg-primary px-4 font-medium text-on-primary transition-colors hover:bg-primary-strong">
+        <GraduationCap aria-hidden="true" size={18} />
+        Practise {sign.label}
+      </Link>
+      <FavouriteButton sign={sign} on={favourite} className="border border-line-strong bg-surface" />
+      {best !== undefined && (
+        <span className="text-sm text-ink-3">
+          Your best: {best}%{best >= LEARNED_SCORE ? ", learned" : ""}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[9.5rem_1fr] gap-3 py-2">
@@ -454,36 +547,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 
-const ISLRTC_DICTIONARY_SEARCH = "https://divyangjan.depwd.gov.in/islrtc/search.php?search=";
-
-type ReferenceLesson = { title: string; videoId: string; source: string; note: string };
-const REFERENCE_LESSONS: Record<string, ReferenceLesson> = {
-  greeting: {
-    title: "Module 1.2 — Greeting and salutations in Indian Sign Language",
-    videoId: "5vHmvYA8Z6Q",
-    source: "Indian Sign Language Research and Training Centre (ISLRTC)",
-    note: "Official ISLRTC learning module. It is a topic-level learning reference; use the dictionary lookup below to check the exact word and any regional variants.",
-  },
-  manners: {
-    title: "Module 1.1 — Manners and etiquettes",
-    videoId: "n42ohSmbAFI",
-    source: "Indian Sign Language Research and Training Centre (ISLRTC)",
-    note: "Official ISLRTC learning module. It is a topic-level learning reference; use the dictionary lookup below to check the exact word and any regional variants.",
-  },
-};
-
-function referenceLessonFor(sign: SignAnimationRow): ReferenceLesson | null {
-  const id = sign.id.toLowerCase();
-  if (["hello", "namaste", "bye", "welcome"].includes(id)) return REFERENCE_LESSONS.greeting;
-  if (["please", "sorry", "thank-you"].includes(id) || ["please", "sorry", "thank you"].includes(sign.label.toLowerCase())) return REFERENCE_LESSONS.manners;
-  return null;
-}
-
 function ISLReferencePanel({ sign }: { sign: SignAnimationRow }) {
   const lesson = referenceLessonFor(sign);
   const dictionaryUrl = `${ISLRTC_DICTIONARY_SEARCH}${encodeURIComponent(sign.label)}`;
   return (
-    <section className="mt-4 rounded-[14px] border border-line bg-surface p-4" aria-labelledby="isl-reference-heading">
+    <section className="mt-4 card p-4" aria-labelledby="isl-reference-heading">
       <div className="flex items-center gap-2">
         <Eye aria-hidden="true" size={17} className="text-primary" />
         <h3 id="isl-reference-heading" className="font-semibold text-ink">ISL reference video</h3>
@@ -494,17 +562,7 @@ function ISLReferencePanel({ sign }: { sign: SignAnimationRow }) {
       {lesson ? (
         <div className="mt-3">
           <div className="mb-2 text-sm font-semibold text-ink">{lesson.title}</div>
-          <div className="aspect-video overflow-hidden rounded-lg bg-black">
-            <iframe
-              className="h-full w-full"
-              src={`https://www.youtube-nocookie.com/embed/${lesson.videoId}`}
-              title={lesson.title}
-              loading="lazy"
-              referrerPolicy="strict-origin-when-cross-origin"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowFullScreen
-            />
-          </div>
+          <LessonVideo key={lesson.videoId} lesson={lesson} />
           <p className="mt-2 text-xs text-ink-3">{lesson.source}. {lesson.note}</p>
         </div>
       ) : (
@@ -519,7 +577,7 @@ function ISLReferencePanel({ sign }: { sign: SignAnimationRow }) {
         rel="noreferrer"
       >
         Search “{sign.label}” in the official ISLRTC dictionary
-        <span aria-hidden="true">↗</span>
+        <ExternalLink aria-hidden="true" size={14} className="inline" />
       </a>
       <p className="mt-2 text-[11px] leading-relaxed text-ink-3">
         The dictionary is maintained by ISLRTC, Government of India. Confirm the exact entry and regional variation before treating it as the canonical sign for recognition or animation.

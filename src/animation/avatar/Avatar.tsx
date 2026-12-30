@@ -169,9 +169,9 @@ export function Trail({ points, progress }: { points: Pt[]; progress: number }) 
   const end = points[points.length - 1];
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none">
-      <path d={d} stroke="#2dd4bf" strokeOpacity={0.22} strokeWidth={3} strokeDasharray="2 7" />
-      <path d={done} stroke="#2dd4bf" strokeOpacity={0.55} strokeWidth={3} />
-      <circle cx={end.x} cy={end.y} r={4.5} fill="#2dd4bf" fillOpacity={0.35} />
+      <path d={d} stroke="#8b65e9" strokeOpacity={0.22} strokeWidth={3} strokeDasharray="2 7" />
+      <path d={done} stroke="#8b65e9" strokeOpacity={0.55} strokeWidth={3} />
+      <circle cx={end.x} cy={end.y} r={4.5} fill="#8b65e9" fillOpacity={0.35} />
     </g>
   );
 }
