@@ -81,7 +81,7 @@ export default function Page() {
                 "Points are normalised relative to the wrist and palm size.",
                 "Small trained models score ISL letters, numbers and a set of everyday moving signs. You can also use handshape rules or a model trained on your own samples.",
                 "A held sign must pass a confidence threshold and a stability check. A moving sign is read when the movement ends.",
-                "The text is shown, can be spoken or corrected, and is logged locally.",
+                "The text is shown, can be spoken or corrected, and is logged in the history.",
               ]}
             />
             <p className="text-sm">If the best score is below the threshold, or two signs score too closely, the app says “Not recognised” instead of guessing.</p>
@@ -107,7 +107,7 @@ export default function Page() {
                 <b>AI assist</b> (on by default, switch on each page) sends data to Google Gemini only when you use an AI feature: your typed text, a voice recording when you press Speak, or 8 still camera frames when you press Read with AI or Check my sign. Turn it off to keep everything on this device.
               </li>
               <li>
-                History, corrections and training samples (numbers describing landmarks, not pictures) are stored in <code className="font-mono text-sm">data/signbridge.db</code>. You can clear them at any time.
+                History, corrections and training samples (numbers describing landmarks, not pictures) are stored in the app’s own Supabase database when one is connected, otherwise in <code className="font-mono text-sm">data/signbridge.db</code> on this computer. You can clear them at any time.
               </li>
               <li>The camera switches off when you leave the Sign to Text page or press Stop.</li>
               <li>Speech output uses the browser’s speech engine. Most system voices are local, but some browsers offer network voices; check this on the demo computer if it matters.</li>

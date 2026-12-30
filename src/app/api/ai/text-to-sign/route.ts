@@ -2,8 +2,9 @@ import { SIGN_CLIP_MAP, SIGN_CLIPS } from "@/animation/timelines/signs";
 import type { SignClip } from "@/animation/types";
 import { GEN_VERSION, KEYFRAMES_SCHEMA, rigGuide, toClip, toCompact, type AiKeyframe } from "@/features/ai/ai-sign";
 import type { AiSignItem, AiTextToSign } from "@/features/ai/types";
-import { getAiSign, getDb, jsonError, listAiSigns, saveAiSign, touchAiSign } from "@/lib/db";
+import { jsonError } from "@/lib/db";
 import { errorResponse, generateJson, rateLimited, readLanguage, SIGN_LANGUAGES } from "@/lib/gemini";
+import { getAiSign, listAiSigns, saveAiSign, touchAiSign } from "@/lib/store";
 
 interface GeminiSign {
   word: string;
@@ -42,18 +43,25 @@ const SCHEMA = {
 
 const EXAMPLE_IDS = ["bye", "me", "namaste", "eat"];
 
+/** Stored signs are a cache: when storage fails, log it and translate anyway. */
+function storeFailed<T>(fallback: T) {
+  return (e: unknown): T => {
+    console.error("[text-to-sign] storage:", e instanceof Error ? e.message : e);
+    return fallback;
+  };
+}
+
 export async function POST(req: Request) {
   if (rateLimited(req, 15)) return jsonError("Too many requests. Wait a minute.", 429);
   const body = (await req.json().catch(() => null)) as { text?: unknown; language?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text || text.length > 500) return jsonError("Enter 1 to 500 characters.");
   const language = readLanguage(body?.language);
-  const db = getDb();
 
   // The curated library is ISL: offer it to the model only for ISL.
   const library = language === "ISL" ? SIGN_CLIPS.map((c) => `${c.id} = ${c.gloss} (${c.label}): ${c.description}`).join("\n") : "";
   // only signs made with the current generator count as learned
-  const learned = listAiSigns(db, language, 300)
+  const learned = (await listAiSigns(language, 300).catch(storeFailed([])))
     .filter((r) => (JSON.parse(r.clip_json) as SignClip).genVersion === GEN_VERSION)
     .map((r) => r.gloss);
   const examples = EXAMPLE_IDS.map((id) => SIGN_CLIP_MAP[id])
@@ -94,23 +102,23 @@ ALREADY LEARNED: ${learned.length ? learned.join(", ") : "(none)"}`;
     return errorResponse(e);
   }
 
-  const signs: AiSignItem[] = (Array.isArray(out.signs) ? out.signs : []).slice(0, 40).map((s) => {
+  const signs: AiSignItem[] = await Promise.all((Array.isArray(out.signs) ? out.signs : []).slice(0, 40).map(async (s): Promise<AiSignItem> => {
     const gloss = String(s.gloss || s.word || "").toUpperCase().trim().slice(0, 40);
     const base = { word: String(s.word ?? "").slice(0, 60), gloss, description: String(s.description ?? "").slice(0, 400), confidence: (["high", "medium", "low"] as const).includes(s.confidence) ? s.confidence : "low" };
     if (language === "ISL" && s.libraryId && SIGN_CLIP_MAP[s.libraryId]) {
       return { ...base, source: "library", clipId: s.libraryId, description: SIGN_CLIP_MAP[s.libraryId].description };
     }
-    const cached = gloss ? getAiSign(db, language, gloss) : undefined;
+    const cached = gloss ? await getAiSign(language, gloss).catch(storeFailed(undefined)) : undefined;
     const cachedClip = cached ? (JSON.parse(cached.clip_json) as SignClip) : undefined;
-    if (cachedClip && cachedClip.genVersion === GEN_VERSION) {
-      touchAiSign(db, language, gloss);
+    if (cached && cachedClip && cachedClip.genVersion === GEN_VERSION) {
+      await touchAiSign(cached).catch(storeFailed(undefined));
       return { ...base, source: "learned", clip: cachedClip, description: cachedClip.description || base.description };
     }
     const clip = toClip({ gloss, word: base.word, description: base.description, language, keyframes: s.keyframes });
     if (!clip) return { ...base, source: "missing" };
-    saveAiSign(db, language, gloss, base.word, JSON.stringify(clip));
+    await saveAiSign(language, gloss, base.word, JSON.stringify(clip)).catch(storeFailed(undefined));
     return { ...base, source: "new", clip };
-  });
+  }));
 
   const response: AiTextToSign = { glossOrder: String(out.glossOrder ?? "").slice(0, 400), notes: String(out.notes ?? "").slice(0, 400), signs };
   return Response.json(response);

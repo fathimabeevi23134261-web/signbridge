@@ -1,11 +1,10 @@
 import { connection } from "next/server";
-import { getDb } from "@/lib/db";
+import { checkStore } from "@/lib/store";
 
 export async function GET() {
   await connection();
   try {
-    getDb().prepare("SELECT 1").get();
-    return Response.json({ db: "ok" });
+    return Response.json({ db: "ok", store: await checkStore() });
   } catch (e) {
     return Response.json({ db: "error", message: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

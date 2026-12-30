@@ -202,7 +202,7 @@ export function HistoryView() {
           <h2 id="clear-h" className="font-display text-lg font-semibold">
             Clear all history?
           </h2>
-          <p className="mt-1.5 text-sm leading-relaxed text-ink-2">This permanently deletes all {rows.length} events and corrections from the local database. Recorded training samples are not affected.</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-ink-2">This permanently deletes all {rows.length} events and corrections from the database. Recorded training samples are not affected.</p>
           <div className="mt-6 flex justify-end gap-2">
             <Button variant="ghost" onClick={() => dialogRef.current?.close()} autoFocus>
               Cancel

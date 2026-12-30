@@ -8,7 +8,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="History">
-        Recent recognitions, corrections and lookups from the local SQLite database. Only labels and scores are kept. No video or images are ever stored.
+        Recent recognitions, corrections and lookups, from this app’s database. Only labels and scores are kept. No video or images are ever stored.
       </PageHeader>
       <HistoryView />
     </>

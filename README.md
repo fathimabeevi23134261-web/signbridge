@@ -77,11 +77,19 @@ On this machine, Windows **Smart App Control** blocks unsigned native `.node` bi
 | Landmarks | MediaPipe Tasks Vision Hand Landmarker, served from `public/` | `src/features/recognition/landmarker.ts` |
 | Features | Wrist-relative, palm-scaled coordinates; left hands mirrored; finger and thumb extension scores | `features.ts` |
 | Classifier | Handshape-rule baseline, plus an optional kNN trained on your own recorded samples; acceptance threshold and margin; 10-frame majority vote | `classifiers.ts`, `stabiliser.ts` |
-| Storage | SQLite through Node's built-in `node:sqlite` at `data/signbridge.db` | `src/lib/db.ts`, `src/app/api/*` |
+| Storage | SQLite through Node's built-in `node:sqlite` at `data/signbridge.db`; history, samples and AI signs go to Supabase when configured | `src/lib/db.ts`, `src/lib/store.ts`, `src/app/api/*` |
 | Animation | Layered SVG rig (body, head with facial states, 2-bone IK arms, procedural hands); signs stored as keyframe data; one generic player | `src/animation/*`, `src/components/SignAnimationPlayer` |
 | Speech | Browser `speechSynthesis` (optional) | `src/lib/speech.ts` |
 
 Database tables: `gesture_classes`, `gesture_samples` (landmark feature vectors only, never images), `sign_animations`, `phrase_mappings`, `recognition_history`.
+
+### Supabase (optional)
+
+1. Run `supabase/schema.sql` in the Supabase SQL Editor.
+2. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env.local` and restart the app.
+3. To copy existing local data: `node --env-file=.env.local scripts/copy-to-supabase.mjs`.
+
+History (including text typed in Text to Sign), landmark samples and AI-generated signs are then stored in Supabase. The vocabulary and its reviews stay in SQLite. Without these settings everything stays local.
 
 ## Privacy
 
