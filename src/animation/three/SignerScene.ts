@@ -2,14 +2,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import {
-  ARM,
   FINGER_DIMS,
   HEAD,
   NECK,
   PALM,
   SHOULDERS,
   THUMB_DIMS,
-  TORSO_PROFILE,
   fingerChain,
   headWidthScale,
   solveArm,
@@ -23,14 +21,39 @@ import { faceParams, type FaceParams, type Pose3D } from "./pose3d";
 // bone transforms change. Bones are built from the same chains as the unit-
 // tested kinematics, so what is drawn is what the tests check.
 //
-// A procedural, stylised-realistic figure: anatomically jointed hands and a
-// simple human head. It is not a photorealistic scan; a licensed rigged
-// human model can replace the body and head later and be driven by the same
-// pose data.
+// A procedural, animation-style figure: brown bob, green eyes, red V-neck top
+// with three-quarter sleeves. Only the look lives here. Bone lengths, shoulders
+// and the head and body surfaces that hands touch come from kinematics.ts, so
+// changing the look never changes a sign.
 
 export type CameraPreset = "front" | "threeQuarter" | "side" | "signer";
 
-const SKIN = 0xc28a68;
+const SKIN = 0xf9b699;
+const TOP_RED = "#b3101c";
+const INNER_RED = "#ee2a30";
+const JEANS = "#2f4154";
+
+/**
+ * Visible torso: [Y, half-width, half-depth]. It stays inside TORSO_PROFILE in
+ * kinematics.ts, which places the hands, so no hand can sink into the body.
+ */
+const FIGURE: [number, number, number][] = [
+  [-40, 84, 40],
+  [-10, 84, 39.5], // hips
+  [28, 77, 37],
+  [62, 69, 35], // waist
+  [95, 74, 39],
+  [126, 82, 46.5], // chest
+  [152, 84, 44.5],
+  [176, 84, 40],
+  [194, 83, 37], // shoulder line
+  [206, 75, 33],
+  [218, 55, 26.5],
+  [230, 29, 19.5],
+  [238, 19, 16],
+];
+/** Where the sleeve ends, as a share of the forearm from the elbow. */
+const SLEEVE_END = 0.36;
 const PRESETS: Record<CameraPreset, { pos: THREE.Vector3; target: THREE.Vector3; fov: number }> = {
   front: { pos: new THREE.Vector3(0, 240, 880), target: new THREE.Vector3(0, 226, 30), fov: 28 },
   threeQuarter: { pos: new THREE.Vector3(-560, 262, 690), target: new THREE.Vector3(-10, 226, 40), fov: 28 },
@@ -41,18 +64,121 @@ const PRESETS: Record<CameraPreset, { pos: THREE.Vector3; target: THREE.Vector3;
 };
 const CLOSEUP_TARGET = new THREE.Vector3(0, 175, 0);
 
+function figureAt(y: number): number {
+  for (let i = 0; i < FIGURE.length - 1; i++) {
+    const [y0, w0] = FIGURE[i];
+    const [y1, w1] = FIGURE[i + 1];
+    if (y <= y1) {
+      const t = Math.max(0, (y - y0) / (y1 - y0));
+      return w0 + (w1 - w0) * t * t * (3 - 2 * t);
+    }
+  }
+  return FIGURE[FIGURE.length - 1][1];
+}
+const FIGURE_Y0 = FIGURE[0][0];
+const FIGURE_H = FIGURE[FIGURE.length - 1][0] - FIGURE_Y0;
+
+/** Clothes, painted around the torso: u = angle (front at 0.5), v = height. */
+function outfitTexture(): THREE.CanvasTexture {
+  const W = 2048;
+  const H = 1024;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d")!;
+  const py = (y: number) => H - ((y - FIGURE_Y0) / FIGURE_H) * H;
+  // a point on the front of the torso at body coordinates (x, y)
+  const px = (x: number, y: number) => W / 2 + (Math.asin(Math.max(-1, Math.min(1, x / figureAt(y)))) / (2 * Math.PI)) * W;
+  g.fillStyle = TOP_RED;
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = JEANS;
+  g.fillRect(0, py(2), W, H);
+  g.fillStyle = "#8d0b15"; // hem
+  g.fillRect(0, py(6), W, 14);
+  // neck openings: a deep V in the top, a round one in the vest under it
+  const opening = (half: number, bottom: number, round: number) => {
+    g.beginPath();
+    const top = 238;
+    for (let k = 0; k <= 60; k++) {
+      const x = -half + (2 * half * k) / 60;
+      const y = bottom + (top - bottom) * Math.pow(Math.abs(x) / half, round);
+      if (k) g.lineTo(px(x, y), py(y));
+      else g.moveTo(px(x, y), py(y));
+    }
+    g.lineTo(px(half, top), 0);
+    g.lineTo(px(-half, top), 0);
+    g.closePath();
+  };
+  opening(37, 140, 1.12);
+  g.fillStyle = INNER_RED;
+  g.fill();
+  g.strokeStyle = "#8d0b15";
+  g.lineWidth = 9;
+  g.stroke();
+  g.save();
+  g.clip();
+  opening(60, 168, 2.6);
+  g.fillStyle = "#" + new THREE.Color(SKIN).getHexString();
+  g.fill();
+  g.restore();
+  // skin all round the base of the neck
+  g.fillStyle = "#" + new THREE.Color(SKIN).getHexString();
+  g.fillRect(0, 0, W, py(231));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** A lock of hair: a tube along `points` whose radius follows `radii`, flattened by `flat` toward the head. */
+function lockGeo(points: [number, number, number][], radii: number[], flat = 0.6): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const N = 28;
+  const R = 16;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N;
+    const c = curve.getPoint(u);
+    const along = curve.getTangent(u);
+    const out = c.clone().setY(c.y * 0.6).normalize(); // away from the head
+    out.addScaledVector(along, -out.dot(along)).normalize();
+    const across = along.clone().cross(out);
+    const f = u * (radii.length - 1);
+    const k = Math.min(radii.length - 2, Math.floor(f));
+    const r = Math.max(0.05, radii[k] + (radii[k + 1] - radii[k]) * (f - k));
+    for (let j = 0; j <= R; j++) {
+      const a = (j / R) * Math.PI * 2;
+      const p = c.clone().addScaledVector(across, Math.cos(a) * r).addScaledVector(out, Math.sin(a) * r * flat);
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < R; j++) {
+      const a = i * (R + 1) + j;
+      idx.push(a, a + R + 1, a + 1, a + 1, a + R + 1, a + R + 2);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 function materials() {
   return {
     skin: new THREE.MeshPhysicalMaterial({ color: SKIN, roughness: 0.56, metalness: 0, sheen: 0.45, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xff9c80), clearcoat: 0.05, clearcoatRoughness: 0.6 }),
-    lips: new THREE.MeshPhysicalMaterial({ color: 0x9a5a50, roughness: 0.42, sheen: 0.3, sheenColor: new THREE.Color(0xffb0a0), clearcoat: 0.2 }),
-    nail: new THREE.MeshPhysicalMaterial({ color: 0xe3bba6, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.2 }),
-    // plain, dark but not black clothing: hands stand out, body form still reads
-    shirt: new THREE.MeshStandardMaterial({ color: 0x8d78d8, roughness: 0.86, metalness: 0 }),
-    collar: new THREE.MeshStandardMaterial({ color: 0x6a53bd, roughness: 0.9 }),
-    hair: new THREE.MeshStandardMaterial({ color: 0x1c1511, roughness: 0.62 }),
-    brow: new THREE.MeshStandardMaterial({ color: 0x221913, roughness: 0.85 }),
+    lips: new THREE.MeshPhysicalMaterial({ color: 0xc9605a, roughness: 0.42, sheen: 0.3, sheenColor: new THREE.Color(0xffb0a0), clearcoat: 0.2 }),
+    nail: new THREE.MeshPhysicalMaterial({ color: 0xf6d3c6, roughness: 0.22, clearcoat: 0.7, clearcoatRoughness: 0.2 }),
+    shirt: new THREE.MeshStandardMaterial({ color: TOP_RED, roughness: 0.82, metalness: 0 }),
+    cuff: new THREE.MeshStandardMaterial({ color: 0x960c17, roughness: 0.85 }),
+    torso: new THREE.MeshStandardMaterial({ map: outfitTexture(), roughness: 0.78, metalness: 0 }),
+    hair: new THREE.MeshStandardMaterial({ color: 0x8f5c34, roughness: 0.55 }),
+    brow: new THREE.MeshStandardMaterial({ color: 0x5a3820, roughness: 0.85 }),
     sclera: new THREE.MeshPhysicalMaterial({ color: 0xf2ede6, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
-    iris: new THREE.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.3 }),
+    iris: new THREE.MeshStandardMaterial({ color: 0x4f7f45, roughness: 0.3 }),
+    lash: new THREE.MeshStandardMaterial({ color: 0x2b1a12, roughness: 0.7 }),
+    glint: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     pupil: new THREE.MeshStandardMaterial({ color: 0x060404, roughness: 0.2 }),
     mouth: new THREE.MeshStandardMaterial({ color: 0x3a1714, roughness: 0.8 }),
     trail: new THREE.MeshBasicMaterial({ color: 0x7a55e0, transparent: true, opacity: 0.22, depthWrite: false }),
@@ -76,7 +202,7 @@ function segmentGeo(r0: number, r1: number, len: number, radial = 18) {
 }
 
 /** Elliptical loft through (Y, half-width, half-depth) rings, used for the torso. */
-function loftGeo(profile: [number, number, number][], segments = 48): THREE.BufferGeometry {
+function loftGeo(profile: [number, number, number][], segments = 72): THREE.BufferGeometry {
   const rings: [number, number, number][] = [];
   for (let i = 0; i < profile.length - 1; i++) {
     const [y0, w0, d0] = profile[i];
@@ -90,30 +216,38 @@ function loftGeo(profile: [number, number, number][], segments = 48): THREE.Buff
   }
   rings.push(profile[profile.length - 1]);
   const pos: number[] = [];
+  const uv: number[] = [];
   const idx: number[] = [];
+  const y0 = profile[0][0];
+  const height = profile[profile.length - 1][0] - y0;
   rings.forEach(([y, w, d]) => {
     for (let s = 0; s <= segments; s++) {
-      const a = (s / segments) * Math.PI * 2;
+      // the seam is at the back
+      const a = (s / segments) * Math.PI * 2 - Math.PI;
       pos.push(Math.sin(a) * w, y, Math.cos(a) * d);
+      uv.push(s / segments, (y - y0) / height);
     }
   });
   const row = segments + 1;
   for (let r = 0; r < rings.length - 1; r++)
     for (let s = 0; s < segments; s++) {
       const a = r * row + s;
-      idx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+      idx.push(a, a + 1, a + row, a + 1, a + row + 1, a + row);
     }
   // close the top (under the collar) so the inside is never visible
   const top = rings.length - 1;
   const centre = pos.length / 3;
   pos.push(0, rings[top][0] + 2, 0);
-  for (let s = 0; s < segments; s++) idx.push(top * row + s, centre, top * row + s + 1);
+  uv.push(0.5, 1);
+  for (let s = 0; s < segments; s++) idx.push(top * row + s, top * row + s + 1, centre);
   // and the bottom, which side and ¾ camera angles can look into
   const bottom = pos.length / 3;
   pos.push(0, rings[0][0] - 2, 0);
-  for (let s = 0; s < segments; s++) idx.push(s + 1, bottom, s);
+  uv.push(0.5, 0);
+  for (let s = 0; s < segments; s++) idx.push(s + 1, s, bottom);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -213,9 +347,9 @@ class HandRig {
     hypo.scale.set(7, 15, 3.9);
     S.add(thenar, hypo);
     // wrist
-    const wrist = mesh(segmentGeo(10.5, 12.5, 16), m.skin);
-    wrist.position.set(0, -12, -0.5);
-    wrist.scale.set(1.25, 1, 0.82);
+    const wrist = mesh(segmentGeo(12, 15, 20), m.skin);
+    wrist.position.set(0, -10, -0.5);
+    wrist.scale.set(1.06, 1, 0.75);
     S.add(wrist);
 
     // fingers: three phalanges, rounded joints, a nail on the back of the tip
@@ -271,11 +405,14 @@ class HandRig {
       this.thumb = nodes;
     }
 
-    // long sleeve shown only in the close-up view (the hand is drawn without a body)
-    this.sleeve = mesh(segmentGeo(12.2, 14, 260), m.shirt);
+    // bare forearm shown only in the close-up view (the hand is drawn without a body)
+    this.sleeve = mesh(segmentGeo(12.2, 14, 260), m.skin);
     this.sleeve.rotation.x = Math.PI;
-    this.sleeve.position.set(0, -10, -0.5);
+    this.sleeve.position.set(0, -4, -0.5);
     this.sleeve.scale.set(1.2, 1, 0.85);
+    const cloth = mesh(segmentGeo(15.5, 17, 180), m.shirt);
+    cloth.position.y = 80;
+    this.sleeve.add(cloth);
     this.sleeve.visible = false;
     S.add(this.sleeve);
   }
@@ -297,6 +434,7 @@ class ArmRig {
   group = new THREE.Group();
   private upper: THREE.Mesh;
   private fore: THREE.Mesh;
+  private skin: THREE.Mesh;
   private elbow: THREE.Mesh;
   private cuff: THREE.Mesh;
   private wristBall: THREE.Mesh;
@@ -307,11 +445,12 @@ class ArmRig {
     m: Mats,
   ) {
     this.upper = mesh(segmentGeo(16, 13, 1), m.shirt);
-    this.fore = mesh(segmentGeo(13, 10.8, 1), m.shirt);
+    this.fore = mesh(segmentGeo(13, 13.2, 1), m.shirt);
+    this.skin = mesh(segmentGeo(12, 11.6, 1), m.skin);
     this.elbow = mesh(new THREE.SphereGeometry(13, 24, 16), m.shirt);
-    this.cuff = mesh(new THREE.TorusGeometry(10.4, 2.2, 10, 28), m.collar);
-    this.wristBall = mesh(new THREE.SphereGeometry(9.5, 20, 14), m.skin);
-    this.group.add(this.upper, this.fore, this.elbow, this.cuff, this.wristBall);
+    this.cuff = mesh(new THREE.TorusGeometry(12.2, 1.5, 10, 32), m.cuff);
+    this.wristBall = mesh(new THREE.SphereGeometry(11.6, 24, 16), m.skin);
+    this.group.add(this.upper, this.fore, this.elbow, this.skin, this.cuff, this.wristBall);
   }
 
   private place(obj: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3) {
@@ -325,10 +464,11 @@ class ArmRig {
   setPose(wristTarget: THREE.Vector3) {
     const s = SHOULDERS[this.side];
     const { elbow, wrist } = solveArm(s, wristTarget, this.side);
-    // stop the sleeve a little short of the wrist so the skin wrist shows
-    const cuffAt = wrist.clone().lerp(elbow, 9 / ARM.fore);
+    // three-quarter sleeve: the rest of the forearm is bare
+    const cuffAt = elbow.clone().lerp(wrist, SLEEVE_END);
     this.place(this.upper, s, elbow);
     this.place(this.fore, elbow, cuffAt);
+    this.place(this.skin, elbow.clone().lerp(wrist, SLEEVE_END - 0.08), wrist);
     this.elbow.position.copy(elbow);
     this.cuff.position.copy(cuffAt);
     this.cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), wrist.clone().sub(elbow).normalize());
@@ -358,7 +498,8 @@ class HeadRig {
     const H = this.head;
 
     H.add(mesh(headGeo(), m.skin));
-    // hair: crown and back of the head
+    // hair: crown and back of the head, a chin-length bob and a side-swept fringe.
+    // The sides stay behind the cheeks, so hands at the face are never covered.
     const hairGeo = new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.6);
     const hp = hairGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < hp.count; i++) {
@@ -370,6 +511,21 @@ class HeadRig {
     hair.position.set(0, 4, -7);
     hair.rotation.x = -0.18;
     H.add(hair);
+    const back = mesh(new THREE.SphereGeometry(1, 40, 28), m.hair);
+    back.position.set(0, -10, -20);
+    back.scale.set(46, 51, 30);
+    H.add(back);
+    for (const sx of [-1, 1]) {
+      const side = (pts: [number, number, number][], radii: number[], flat?: number) => H.add(mesh(lockGeo(pts.map(([x, y, z]) => [sx * x, y, z]), radii, flat), m.hair));
+      side([[20, 47, -8], [36, 30, -8], [41, 4, -11], [42, -28, -11], [34, -52, -6]], [9, 12, 12, 13, 3], 0.5);
+      side([[16, 48, -18], [37, 28, -20], [43, -4, -24], [43, -36, -22], [33, -58, -18]], [10, 16, 17, 17, 3], 0.55);
+    }
+    // parted on the signer's left, swept across the forehead
+    const lock = (pts: [number, number, number][], radii: number[], flat?: number) => H.add(mesh(lockGeo(pts, radii, flat), m.hair));
+    lock([[14, 50, 6], [-4, 45, 26], [-24, 33, 32], [-36, 15, 17], [-39, -4, 2]], [6, 13, 12, 8, 2], 0.4);
+    lock([[14, 51, -4], [-10, 50, 14], [-30, 38, 18], [-39, 18, 2], [-41, -8, -6]], [8, 15, 14, 10, 4], 0.4);
+    lock([[12, 49, 6], [22, 40, 20], [32, 27, 17], [38, 8, 6], [40, -8, -2]], [8, 12, 12, 9, 3], 0.45);
+    lock([[12, 50, -4], [26, 42, 8], [36, 27, 5], [41, 6, -4], [41, -12, -10]], [9, 14, 14, 11, 4], 0.45);
 
     // ears
     const earGeo = new THREE.SphereGeometry(1, 20, 14);
@@ -382,48 +538,55 @@ class HeadRig {
     }
 
     // eyes, sunk slightly into the face, with lids
-    const eyeR = 6.2;
+    const eyeR = 7.6;
     const eyeY = 4;
     const lids: THREE.Mesh[] = [];
     for (const sx of [-1, 1]) {
-      const x = sx * 14.5;
+      const x = sx * 15.5;
       const z = faceZ(x, eyeY) - eyeR * 0.75;
       const eye = new THREE.Group();
       eye.position.set(x, eyeY, z);
       eye.add(mesh(new THREE.SphereGeometry(eyeR, 28, 20), m.sclera, false));
-      const iris = mesh(new THREE.CircleGeometry(eyeR * 0.5, 28), m.iris, false);
+      const iris = mesh(new THREE.CircleGeometry(eyeR * 0.6, 32), m.iris, false);
       iris.position.z = eyeR * 0.985;
-      const pupil = mesh(new THREE.CircleGeometry(eyeR * 0.22, 20), m.pupil, false);
+      const glint = mesh(new THREE.CircleGeometry(eyeR * 0.12, 12), m.glint, false);
+      glint.position.set(-eyeR * 0.2, eyeR * 0.22, eyeR * 1.02);
+      const pupil = mesh(new THREE.CircleGeometry(eyeR * 0.3, 24), m.pupil, false);
       pupil.position.z = eyeR * 0.99;
-      eye.add(iris, pupil);
+      eye.add(iris, pupil, glint);
       // upper lid: the top half of a slightly larger sphere, rotated down to close
       const lid = mesh(new THREE.SphereGeometry(eyeR * 1.1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), m.skin, false);
+      lid.receiveShadow = true;
+      // lashes along the edge of the lid, so they move with it
+      const lash = mesh(new THREE.TorusGeometry(eyeR * 1.11, 0.75, 8, 40, Math.PI * 0.8), m.lash, false);
+      lash.rotation.set(Math.PI / 2, 0, Math.PI * 0.1);
+      lid.add(lash);
       eye.add(lid);
       lids.push(lid);
       // lower lid
-      const low = mesh(new THREE.SphereGeometry(eyeR * 1.08, 28, 10, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), m.skin, false);
+      const low = mesh(new THREE.SphereGeometry(eyeR * 1.03, 28, 10, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), m.skin, false);
       eye.add(low);
       H.add(eye);
     }
     [this.lidR, this.lidL] = lids;
 
     // brows
-    const browGeo = new THREE.CapsuleGeometry(1.8, 12, 4, 10);
+    const browGeo = new THREE.CapsuleGeometry(1.35, 13, 4, 10);
     browGeo.rotateZ(Math.PI / 2);
     this.browR = mesh(browGeo, m.brow, false);
     this.browL = mesh(browGeo, m.brow, false);
     H.add(this.browR, this.browL);
 
     // nose: bridge, tip and wings
-    const bridge = mesh(new THREE.CapsuleGeometry(4.2, 11, 6, 14), m.skin);
+    const bridge = mesh(new THREE.CapsuleGeometry(3, 11, 6, 14), m.skin);
     bridge.position.set(0, -6, faceZ(0, -6) - 0.5);
     bridge.rotation.x = -0.35;
-    const tip = mesh(new THREE.SphereGeometry(4.6, 20, 14), m.skin);
+    const tip = mesh(new THREE.SphereGeometry(3.9, 20, 14), m.skin);
     tip.position.set(0, -14, faceZ(0, -14) + 3.4);
     H.add(bridge, tip);
     for (const sx of [-1, 1]) {
-      const wing = mesh(new THREE.SphereGeometry(3.2, 16, 12), m.skin);
-      wing.position.set(sx * 4.6, -15, faceZ(sx * 4.6, -15) + 1.2);
+      const wing = mesh(new THREE.SphereGeometry(2.4, 16, 12), m.skin);
+      wing.position.set(sx * 3.7, -15, faceZ(sx * 3.7, -15) + 1.2);
       H.add(wing);
     }
 
@@ -447,17 +610,17 @@ class HeadRig {
 
   private applyFace(f: FaceParams) {
     // brows follow the forehead; inner ends lift or draw down
-    const by = 15.5 + f.browLift * 0.75;
+    const by = 18.5 + f.browLift * 0.75;
     for (const [brow, sx] of [
       [this.browR, -1],
       [this.browL, 1],
     ] as const) {
       const x = sx * 14.5;
       brow.position.set(x, by, faceZ(x, by) + 0.8);
-      brow.rotation.set(-0.15, sx * 0.38, (-sx * f.browInner * Math.PI) / 180);
+      brow.rotation.set(-0.15, sx * 0.38, (-sx * (f.browInner - 7) * Math.PI) / 180);
     }
     // lids: 1 = relaxed, 0 = closed
-    const lidAngle = ((90 - 118 * f.lid) * Math.PI) / 180;
+    const lidAngle = ((30 - 68 * f.lid) * Math.PI) / 180;
     this.lidR.rotation.x = lidAngle;
     this.lidL.rotation.x = lidAngle;
 
@@ -562,23 +725,19 @@ export class SignerScene {
 
   private buildBody() {
     const m = this.mats;
-    const torso = mesh(loftGeo(TORSO_PROFILE), m.shirt);
+    const torso = mesh(loftGeo(FIGURE), m.torso);
     this.body.add(torso);
     // rounded shoulders
     for (const s of [SHOULDERS.right, SHOULDERS.left]) {
-      const delt = mesh(new THREE.SphereGeometry(19, 28, 20), m.shirt);
-      delt.position.set(s.x * 1.08, s.y - 1, s.z);
+      const delt = mesh(new THREE.SphereGeometry(16.4, 28, 20), m.shirt);
+      delt.position.set(s.x * 1.02, s.y - 3, s.z);
       delt.scale.set(1, 0.95, 1.05);
       this.body.add(delt);
     }
-    const neck = mesh(new THREE.CylinderGeometry(NECK.r, NECK.r * 1.08, NECK.y1 - NECK.y0, 28), m.skin);
+    const neck = mesh(new THREE.CylinderGeometry(NECK.r * 0.92, NECK.r * 1.12, NECK.y1 - NECK.y0, 28), m.skin);
     neck.position.set(0, (NECK.y0 + NECK.y1) / 2, NECK.z);
-    const collar = mesh(new THREE.TorusGeometry(NECK.r + 2.5, 3.2, 12, 36), m.collar);
-    collar.position.set(0, 234, NECK.z + 1);
-    collar.rotation.x = Math.PI / 2 - 0.18;
-    collar.scale.set(1.15, 1, 1);
-    this.neck = [neck, collar];
-    this.body.add(neck, collar);
+    this.neck = [neck];
+    this.body.add(neck);
   }
 
   /** Apply a resolved pose (called every frame while playing). */
@@ -723,6 +882,7 @@ export class SignerScene {
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
+    this.mats.torso.map?.dispose();
     Object.values(this.mats).forEach((m) => m.dispose());
     this.renderer.dispose();
   }

@@ -432,6 +432,14 @@ Measurements: `docs/DYNAMIC_SIGNS.md`.
 
 ---
 
+## 4p. Phase 12: new signer look, 30 Dec 2026
+
+- The 3D and 2D signers were restyled after a reference picture: brown bob, green eyes, red V-neck top with three-quarter sleeves, jeans. The logo in the picture (SIMAX) belongs to another company and was left out.
+- Only the drawing changed. Bones, joint limits, touch points and sign clips are the same, so every sign moves as before.
+- The torso surface faced inwards (its inside was drawn); fixed.
+
+---
+
 ## 5. Verification results (latest)
 
 As of Phase 9, 29 December 2026:

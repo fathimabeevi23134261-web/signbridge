@@ -32,9 +32,14 @@ function solveElbow(s: Pt, t: Pt): Pt {
 
 function Arm({ shoulder, hand }: { shoulder: Pt; hand: ResolvedHand }) {
   const e = solveElbow(shoulder, hand);
-  const d = `M ${shoulder.x} ${shoulder.y} L ${e.x} ${e.y} L ${hand.x} ${hand.y}`;
+  // three-quarter sleeve: it ends a little below the elbow
+  const c = { x: e.x + (hand.x - e.x) * 0.36, y: e.y + (hand.y - e.y) * 0.36 };
+  const d = `M ${shoulder.x} ${shoulder.y} L ${e.x} ${e.y} L ${c.x} ${c.y}`;
+  const bare = `M ${e.x} ${e.y} L ${hand.x} ${hand.y}`;
   return (
     <g>
+      <path d={bare} fill="none" stroke={RIG.line} strokeWidth={26.5} strokeLinecap="round" />
+      <path d={bare} fill="none" stroke={RIG.skin} strokeWidth={22} strokeLinecap="round" />
       <path d={d} fill="none" stroke={RIG.shirtLine} strokeWidth={33.5} strokeLinecap="round" strokeLinejoin="round" />
       <path d={d} fill="none" stroke={RIG.shirt} strokeWidth={29} strokeLinecap="round" strokeLinejoin="round" />
       {/* soft highlight along the sleeve keeps overlapping arms readable */}
@@ -118,12 +123,19 @@ function Face({ state }: { state: FaceState }) {
         <path d="M 219 107 Q 225 111 231 107 M 249 107 Q 255 111 261 107" />
       ) : (
         <>
-          <ellipse cx={225} cy={107} rx={3.2} ry={ry} fill={RIG.line} stroke="none" />
-          <ellipse cx={255} cy={107} rx={3.2} ry={ry} fill={RIG.line} stroke="none" />
+          {[225, 255].map((x) => (
+            <g key={x} stroke="none">
+              <ellipse cx={x} cy={107} rx={7} ry={ry * 1.35} fill="#ffffff" />
+              <ellipse cx={x} cy={107} rx={4.3} ry={Math.min(4.6, ry * 1.25)} fill={RIG.iris} />
+              <circle cx={x} cy={107} r={2.1} fill={RIG.line} />
+              <circle cx={x - 1.4} cy={105.4} r={1} fill="#ffffff" />
+              <path d={`M ${x - 8} ${107 - ry * 0.7} Q ${x} ${107 - ry * 2} ${x + 8} ${107 - ry * 0.7}`} fill="none" stroke={RIG.line} />
+            </g>
+          ))}
         </>
       )}
       <path d="M 240 110 L 237 122 L 242 123" strokeOpacity={0.55} strokeWidth={1.6} />
-      <path d={MOUTH[state]} />
+      <path d={MOUTH[state]} stroke={RIG.lips} strokeWidth={3} />
     </g>
   );
 }
@@ -131,11 +143,11 @@ function Face({ state }: { state: FaceState }) {
 function Head({ face, head }: { face: FaceState; head: HeadKey }) {
   return (
     <g transform={`translate(${r3(head.dx)} ${r3(head.dy)}) rotate(${r3(head.rot)} 240 150)`}>
-      <ellipse cx={199} cy={112} rx={7} ry={11} fill={RIG.skin} stroke={RIG.line} strokeWidth={RIG.stroke} />
-      <ellipse cx={281} cy={112} rx={7} ry={11} fill={RIG.skin} stroke={RIG.line} strokeWidth={RIG.stroke} />
+      {/* chin-length bob, behind the face */}
+      <path d="M 240 50 Q 186 50 185 108 Q 183 146 196 168 Q 214 172 222 160 L 258 160 Q 266 172 284 168 Q 297 146 295 108 Q 294 50 240 50 Z" fill={RIG.hair} stroke={RIG.line} strokeWidth={RIG.stroke} strokeLinejoin="round" />
       <ellipse cx={240} cy={108} rx={41} ry={49} fill={RIG.skin} stroke={RIG.line} strokeWidth={RIG.stroke} />
       <path
-        d="M 199 104 Q 194 58 240 57 Q 287 58 281 104 Q 276 80 252 76 Q 236 86 214 80 Q 202 88 199 104 Z"
+        d="M 197 122 Q 186 56 240 53 Q 294 56 283 122 Q 280 88 256 68 Q 232 90 208 92 Q 199 102 197 122 Z"
         fill={RIG.hair}
         stroke={RIG.line}
         strokeWidth={RIG.stroke}
@@ -150,10 +162,12 @@ function Body() {
   return (
     <g stroke={RIG.line} strokeWidth={RIG.stroke} strokeLinejoin="round">
       <rect x={225} y={140} width={30} height={52} fill={RIG.skin} />
-      <path d="M 150 240 Q 156 206 204 196 L 276 196 Q 324 206 330 240 L 344 420 L 136 420 Z" fill={RIG.torso} stroke={RIG.shirtLine} />
-      <path d="M 222 196 Q 240 214 258 196" fill={RIG.skin} />
-      {/* collar seam + centre line give the torso form without decoration */}
-      <path d="M 240 214 L 240 420" fill="none" stroke={RIG.shirtLine} strokeOpacity={0.35} strokeWidth={1.5} />
+      <path d="M 154 240 Q 158 206 208 196 L 272 196 Q 322 206 326 240 Q 326 290 312 330 Q 308 360 322 404 L 322 420 L 158 420 L 158 404 Q 172 360 168 330 Q 154 290 154 240 Z" fill={RIG.torso} stroke={RIG.shirtLine} />
+      <path d="M 158 408 Q 240 416 322 408 L 322 422 L 158 422 Z" fill={RIG.jeans} stroke={RIG.line} />
+      {/* V-neck with a vest under it */}
+      <path d="M 208 196 L 240 280 L 272 196 Z" fill={RIG.vest} stroke={RIG.shirtLine} />
+      <path d="M 209.5 197 L 226 240 Q 240 250 254 240 L 270.5 197 Z" fill={RIG.skin} stroke="none" />
+      <path d="M 226 150 L 226 194 Q 240 206 254 194 L 254 150 Z" fill={RIG.skin} stroke="none" />
     </g>
   );
 }

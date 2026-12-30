@@ -9,16 +9,20 @@ import { r3 } from "./round";
 // hand-poses/geometry.ts, which the contact-point helpers share.
 
 export const RIG = {
-  skin: "#e2ad87",
-  skinPalm: "#efc6a6",
-  skinBack: "#d69f78",
+  skin: "#f5c3a8",
+  skinPalm: "#fbd6c3",
+  skinBack: "#e8ad8f",
   line: "#2a221d",
-  // Neutral slate clothing; sleeves a step lighter than the torso so the
-  // arms always separate clearly from the body.
-  torso: "#3f2a9a",
-  shirt: "#6247c4",
-  shirtLine: "#261866",
-  hair: "#2a221d",
+  // Red V-neck top; sleeves a step lighter than the torso so the arms always
+  // separate clearly from the body.
+  torso: "#a80f1b",
+  shirt: "#cf1f2c",
+  shirtLine: "#5c0810",
+  vest: "#f0383d",
+  jeans: "#2f4154",
+  hair: "#8a5732",
+  iris: "#4f7f45",
+  lips: "#c9605a",
   stroke: 2.25,
 };
 
@@ -162,8 +166,8 @@ export function Cuff({ long = false, narrow = false }: { long?: boolean; narrow?
       width={half * 2}
       height={long ? 400 : 26}
       rx={8}
-      fill={RIG.shirt}
-      stroke={RIG.shirtLine}
+      fill={RIG.skin}
+      stroke={RIG.line}
       strokeWidth={RIG.stroke}
       vectorEffect="non-scaling-stroke"
     />
