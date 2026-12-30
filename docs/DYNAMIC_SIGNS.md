@@ -67,6 +67,21 @@ All 396 word clips were replayed at 25 fps with simulated tracker jitter of 1.5%
 
 The model was trained on these clips, so this shows the effect of the change, not the accuracy on new people. The held-out scores above were measured before this change and have not been repeated.
 
+## Signs the user teaches
+
+Sign to Text > Words > **Teach a sign** records a movement 5 times (at least 3) and reads it from then on. Code: `taught-signs.ts`, `TeachSign.tsx`. The recordings are hand positions, not video, and stay in that browser (localStorage), so they do not follow the user to another device.
+
+A new movement is compared with each recording by dynamic time warping plus the model's first hidden layer. Tested on INCLUDE signs the model does not know, 5 taught at a time with 5 recordings each, the tested clip left out:
+
+| | Result |
+|---|---|
+| Taught sign read correctly | 102 / 140 |
+| Read as another word | 2 / 140 |
+| Built-in words read correctly, before and after teaching | 384 / 390, 383 / 390 |
+| Sign that was not taught read as a taught one | 15 / 103 |
+
+The limits were chosen on the same clips, clips were grouped by recording run because INCLUDE does not name its signers, and the built-in words are training clips.
+
 ## AI guesses
 
 On 19 INCLUDE clips, one per word, Gemini 3.5 Flash-Lite named 2 correctly (16 answered, 3 were refused for quota), at 85-95% claimed confidence. Its answers are therefore only offered as guesses, and never replace an on-device result.

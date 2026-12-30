@@ -93,7 +93,7 @@ History (including text typed in Text to Sign), landmark samples and AI-generate
 
 ## Privacy
 
-- Webcam frames are never recorded, stored or sent anywhere. Each frame is read from the `<video>` element, passed to the local model, and dropped.
+- Webcam video is never recorded. Signs you teach are saved as hand positions in your browser. Each frame is read from the `<video>` element, passed to the local model, and dropped.
 - The model and its runtime are served by this app. There is no CDN or analytics. With **AI assist** on, the data listed in [AI assist](#ai-assist-google-gemini) is sent to Google Gemini, and only when you use those features. Turn AI assist off to keep everything on the device. Telemetry is turned off by the launcher (`NEXT_TELEMETRY_DISABLED=1`).
 - `npm start` listens on `127.0.0.1` only. `npm run phone` serves the local network over HTTPS.
 - The camera switches off when you leave the page or press Stop.

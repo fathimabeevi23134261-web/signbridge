@@ -16,7 +16,9 @@ import { classifyKnn, classifyRules, type LabelledVector, type Prediction } from
 import { analyseHand, LandmarkSmoother } from "./features";
 import { Stabiliser, type StableState } from "./stabiliser";
 import { classifyIsl, HandSpeed, ISL_DIGITS, ISL_LETTERS, islLabel, loadIslModel, type IslModel } from "./isl-model";
-import { classifyDynamic, DYN_NONE, DynamicSegmenter, loadDynamicModel, type DynamicModel } from "./dynamic-model";
+import { classifyDynamic, DYN_NONE, dynamicFeatures, DynamicSegmenter, loadDynamicModel, type DynamicModel } from "./dynamic-model";
+import { matchTaught, TAKES_WANTED, taughtId, withSign } from "./taught-signs";
+import { taughtStore, TeachSign } from "./TeachSign";
 import { AiBar } from "@/features/ai/components";
 import { ai, useAiReady } from "@/features/ai/client";
 import { CaptureOverlay, useFrameCapture } from "@/features/ai/capture";
@@ -144,6 +146,29 @@ export function SignToText() {
       (e: Error) => setDynError(e.message),
     );
   }, []);
+  // signs the user taught on this device
+  const taught = taughtStore.use();
+  const taughtRef = useRef(taught);
+  useEffect(() => {
+    taughtRef.current = taught;
+    for (const t of taught) LABEL[taughtId(t.word)] = t.word;
+  }, [taught]);
+  const teachRef = useRef<{ word: string; takes: Float32Array[] } | null>(null);
+  const [teaching, setTeaching] = useState<{ word: string; count: number } | null>(null);
+  const showTeaching = useCallback(() => {
+    const t = teachRef.current;
+    setTeaching(t && { word: t.word, count: t.takes.length });
+  }, []);
+  const saveTaught = useCallback(() => {
+    const t = teachRef.current;
+    if (!t) return;
+    LABEL[taughtId(t.word)] = t.word;
+    taughtStore.set(withSign(taughtStore.get(), t.word, t.takes));
+    teachRef.current = null;
+    showTeaching();
+    toast(`“${t.word}” is saved. Sign it to try it.`);
+  }, [showTeaching]);
+
   // fingerspelling: letters join into one word until the hand is away for WORD_GAP_MS
   const spell = useRef<{ word: string; kind: "letter" | "digit" | null; noHandSince: number | null }>({ word: "", kind: null, noHandSince: null });
   const motion = useRef({ speed: new HandSpeed(), at: 0, movingAt: 0 });
@@ -278,7 +303,7 @@ export function SignToText() {
       const key = keyRef.current++;
       setRecent((r) => [{ key, id: null, label, confidence, at: new Date(), feedback: "pending" as const, dynamic: true }, ...r].slice(0, 8));
       api
-        .logEvent({ event_type: "recognition", predicted_label: label, confidence, classifier: "dynamic" })
+        .logEvent({ event_type: "recognition", predicted_label: label.startsWith("taught:") ? word : label, confidence, classifier: label.startsWith("taught:") ? "taught" : "dynamic" })
         .then(({ id }) => setRecent((r) => r.map((e) => (e.key === key ? { ...e, id } : e))))
         .catch((e: Error) => toast(`History not saved: ${e.message}`, "bad"));
     },
@@ -332,10 +357,25 @@ export function SignToText() {
         const dyn = dynRef.current;
         const seg = segmenter.current.push({ t: now, hands: r.hands, aspect: r.aspect }, speed, dt);
         // a clear sign is written at the first short pause; otherwise wait for the segment to end
-        const early = seg ? null : segmenter.current.early(now);
+        const teach = teachRef.current;
+        const early = seg || teach ? null : segmenter.current.early(now);
         const read = seg ?? early;
-        if (read) {
-          const p = dyn ? classifyDynamic(dyn, read, early ? DYN_EARLY_CONFIDENCE : DYN_MIN_CONFIDENCE) : null;
+        if (teach) {
+          // teaching: a finished movement is a recording, not something to read
+          if (seg) {
+            teach.takes.push(dynamicFeatures(seg));
+            auto.reader.discard();
+            if (settings.current.autoSpeak) cue("recognised");
+            if (teach.takes.length >= TAKES_WANTED) saveTaught();
+            else showTeaching();
+          }
+        } else if (read) {
+          const mine = dyn && taughtRef.current.length ? matchTaught(dyn, dynamicFeatures(read), taughtRef.current) : null;
+          const p = mine?.word
+            ? { label: taughtId(mine.word), best: taughtId(mine.word), confidence: mine.confidence }
+            : dyn
+              ? classifyDynamic(dyn, read, early ? DYN_EARLY_CONFIDENCE : DYN_MIN_CONFIDENCE)
+              : null;
           if (p && (seg || p.label)) setDynLast({ label: p.label, best: p.best, confidence: p.confidence, key: now });
           if (p?.label) {
             if (early) segmenter.current.reset();
@@ -409,7 +449,7 @@ export function SignToText() {
         }
       }
     },
-    [onRecognised, onDynamic, auto.reader],
+    [onRecognised, onDynamic, auto.reader, saveTaught, showTeaching],
   );
 
   const feedback = (entry: Logged, corrected: string) => {
@@ -538,7 +578,10 @@ export function SignToText() {
 
   const classOptions = mode === "isl" ? ISL_CLASSES.map((c) => ({ id: c, label: islLabel(c) })) : GESTURE_CLASSES;
   const dynOptions = (dynModel?.classes ?? []).filter((c) => c !== DYN_NONE).map((c) => ({ id: c, label: dynModel?.labels[c] ?? c }));
+  const wordOptions = [...taught.map((t) => ({ id: taughtId(t.word), label: t.word })), ...dynOptions];
   const changeReading = (next: Reading) => {
+    teachRef.current = null;
+    showTeaching();
     setReading(next);
     stabiliser.current.reset();
     segmenter.current.reset();
@@ -550,7 +593,7 @@ export function SignToText() {
     lastShown.current = null;
     spell.current = { word: "", kind: null, noHandSince: null };
   };
-  const correctionOptions = recent[0]?.dynamic ? dynOptions : classOptions;
+  const correctionOptions = recent[0]?.dynamic ? wordOptions : classOptions;
   const view = describe(cam, state, threshold);
   const ViewIcon = view.icon;
   const highlight = cam === "running" ? (state.kind === "recognised" ? "ok" : state.kind === "not-recognised" ? "warn" : null) : null;
@@ -600,6 +643,29 @@ export function SignToText() {
             subtitle={subtitle}
             overlay={capture.phase !== "idle" ? <CaptureOverlay phase={capture.phase} count={capture.count} frame={capture.frame} /> : guide}
           />
+          {reading === "words" && (
+            <TeachSign
+              signs={taught}
+              teaching={teaching}
+              cameraOn={cam === "running" && Boolean(dynModel)}
+              onStart={(word) => {
+                teachRef.current = { word, takes: [] };
+                segmenter.current.reset();
+                setAiUnsure(null);
+                showTeaching();
+              }}
+              onUndo={() => {
+                teachRef.current?.takes.pop();
+                showTeaching();
+              }}
+              onSave={saveTaught}
+              onCancel={() => {
+                teachRef.current = null;
+                showTeaching();
+              }}
+              onRemove={(word) => taughtStore.set(taughtStore.get().filter((s) => s.word !== word))}
+            />
+          )}
           <ul className="grid gap-3 text-sm text-ink-2 sm:grid-cols-3" aria-label="Positioning tips">
             {(
               [
