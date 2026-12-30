@@ -225,11 +225,13 @@ function forward(model, x, train) {
   const masks = [];
   let a = x;
   model.layers.forEach((L, li) => {
+    const { W, nIn } = L;
+    const x = a;
     const z = new Float32Array(L.nOut);
     for (let o = 0; o < L.nOut; o++) {
       let sum = L.b[o];
-      const row = o * L.nIn;
-      for (let i = 0; i < L.nIn; i++) sum += L.W[row + i] * a[i];
+      const row = o * nIn;
+      for (let i = 0; i < nIn; i++) sum += W[row + i] * x[i];
       z[o] = sum;
     }
     if (li < model.layers.length - 1) {
@@ -263,16 +265,19 @@ function backward(model, { acts, masks, p }, target) {
   for (let li = L0.length - 1; li >= 0; li--) {
     const L = L0[li];
     const aIn = acts[li];
-    const next = new Float32Array(L.nIn);
+    const { W, gW, nIn } = L;
+    const next = new Float32Array(nIn);
     for (let o = 0; o < L.nOut; o++) {
       const d = delta[o];
       if (d === 0) continue;
       L.gb[o] += d;
-      const row = o * L.nIn;
-      for (let i = 0; i < L.nIn; i++) {
-        L.gW[row + i] += d * aIn[i];
-        next[i] += d * L.W[row + i];
-      }
+      const row = o * nIn;
+      if (li === 0) for (let i = 0; i < nIn; i++) gW[row + i] += d * aIn[i]; // nothing below the first layer
+      else
+        for (let i = 0; i < nIn; i++) {
+          gW[row + i] += d * aIn[i];
+          next[i] += d * W[row + i];
+        }
     }
     if (li > 0) {
       const m = masks[li - 1];
