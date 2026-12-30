@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   // This folder is the workspace root. Pinning it stops Next.js from guessing
   // a parent folder when another package-lock.json exists higher up.
   outputFileTracingRoot: import.meta.dirname,
+  // Read from disk by the vocabulary counts, so hosted builds must ship them.
+  outputFileTracingIncludes: { "/": ["./public/models/*.json"], "/about": ["./public/models/*.json"] },
   // `npm run phone -- --dev` serves the dev server to phones on the local network
   // (private address ranges only).
   allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*"],

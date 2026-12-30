@@ -311,7 +311,18 @@ export function initDatabase(db: DatabaseSync, opts: { backupDir?: string } = {}
 
 const globalForDb = globalThis as unknown as { __signbridgeDb?: DatabaseSync };
 
+/** Vercel's disk is read-only: there the vocabulary is built in memory and nothing written to SQLite lasts. */
+export function dbIsTemporary(): boolean {
+  return Boolean(process.env.VERCEL);
+}
+
 export function getDb(): DatabaseSync {
+  if (!globalForDb.__signbridgeDb && dbIsTemporary()) {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON;");
+    initDatabase(db);
+    globalForDb.__signbridgeDb = db;
+  }
   if (!globalForDb.__signbridgeDb) {
     mkdirSync(DATA_DIR, { recursive: true });
     const db = new DatabaseSync(DB_PATH);
