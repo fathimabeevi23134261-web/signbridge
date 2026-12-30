@@ -152,3 +152,42 @@ export function handMotion(prev: { landmarks: { x: number; y: number }[] }[], cu
   }
   return worst;
 }
+
+/** Movement is measured over this long, not between two neighbouring frames. */
+const SPEED_WINDOW_MS = 200;
+const SPEED_SMOOTHING_S = 0.05;
+
+/**
+ * Hand speed in hand sizes per second. Neighbouring frames are too close
+ * together to compare: the tracker's small jitter, divided by a short frame
+ * time, made a still hand look like a moving one at 25 frames per second, so
+ * the end of a sign was never noticed. Comparing with the hand
+ * SPEED_WINDOW_MS ago gives the same speed at any camera frame rate.
+ */
+export class HandSpeed {
+  private past: { t: number; hands: { landmarks: { x: number; y: number }[] }[] }[] = [];
+  private lastT = 0;
+  value = 0;
+
+  reset() {
+    this.past = [];
+    this.value = 0;
+  }
+
+  /** `t` in milliseconds. */
+  push(t: number, hands: { landmarks: { x: number; y: number }[] }[], aspect: number): number {
+    if (!hands.length) {
+      this.reset();
+      return 0;
+    }
+    const dt = this.past.length ? (t - this.lastT) / 1000 : 0;
+    this.lastT = t;
+    this.past.push({ t, hands });
+    while (this.past.length > 2 && t - this.past[1].t >= SPEED_WINDOW_MS) this.past.shift();
+    const from = this.past[0];
+    if (t <= from.t) return this.value;
+    const speed = handMotion(from.hands, hands, aspect) / ((t - from.t) / 1000);
+    this.value += (1 - Math.exp(-dt / SPEED_SMOOTHING_S)) * (speed - this.value);
+    return this.value;
+  }
+}

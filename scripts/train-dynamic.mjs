@@ -1,7 +1,7 @@
 // Trains the dynamic (moving) ISL sign classifier from hand-landmark sequences,
 // with no dependencies (plain JavaScript MLP + Adam).
 //
-//   node scripts/train-dynamic.mjs [datasets/idsld-landmarks.json,datasets/include-landmarks.json] [--epochs 160] [--out public/models/isl-dynamic.json]
+//   node scripts/train-dynamic.mjs [datasets/idsld-landmarks.json,datasets/include-landmarks.json] [--epochs 144] [--out public/models/isl-dynamic.json]
 //   node scripts/train-dynamic.mjs --inspect          # segment statistics only
 //
 // Input: the output of scripts/extract-dynamic.mjs for IDSLD (8 signers) and
@@ -24,7 +24,7 @@ import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { cpus } from "node:os";
 import { DYN_INPUT, DYN_NONE, DYN_STEPS, DynamicSegmenter, dynamicFeatures, MAX_SEGMENT_MS, trimSegment } from "../src/features/recognition/dynamic-model.ts";
-import { handMotion } from "../src/features/recognition/isl-model.ts";
+import { HandSpeed, handMotion } from "../src/features/recognition/isl-model.ts";
 
 const root = resolve(new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const args = process.argv.slice(2);
@@ -35,19 +35,21 @@ const opt = (name, dflt) => {
 const flag = (name) => args.includes(`--${name}`);
 const DATA = (args.find((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--")) ?? "datasets/idsld-landmarks.json,datasets/include-landmarks.json").split(",").map((f) => resolve(root, f));
 const OUT = resolve(root, opt("out", "public/models/isl-dynamic.json"));
-const EPOCHS = Number(opt("epochs", 160));
+const EPOCHS = Number(opt("epochs", 144));
 const HOLDOUT = opt("holdout", null); // one fold number, for a single cross-validation fold
 const MAX_SEGMENT = Number(opt("max-segment", MAX_SEGMENT_MS)); // experiments only: the app uses MAX_SEGMENT_MS
 const EXCLUDE = opt("exclude", null); // leave this signer out of the saved model (for testing the app on an unseen signer)
 const HIDDEN = opt("hidden", "128,64").split(",").map(Number);
 const BATCH = 32;
+const VARIANTS = 12; // different random variants made of every clip; epochs cycle through them
 const LR = 0.0015;
 const NONE_SHARE = 0.35; // "no sign" examples per sign example
-const WORDS = opt("words", "Good Morning,Hello,Hug,Thank you,What_is_your_name,Wrong,Good afternoon,Good evening,Good night,How are you,Alright,I_me,You,Mother,Father,Friend,Doctor,House,School,Hospital,Good,Bad,Happy,Sick,Hot,Cold,Money,Medicine").split(",");
+const WORDS = opt("words", "Good Morning,Hello,Hug,Thank you,What_is_your_name,Wrong,Alright,Father,Hospital,House,How are you,Mother,School").split(",");
 /** Class ids that differ from the folder name ("I" is already the letter I in the app). */
 const RENAME = { I: "I_me" };
 const LABELS = { I_me: "I" };
 const THRESHOLD = Number(opt("threshold", 0.5)); // keep equal to DYN_MIN_CONFIDENCE in SignToText.tsx
+const EARLY_THRESHOLD = 0.8; // keep equal to DYN_EARLY_CONFIDENCE in SignToText.tsx
 const MARGIN = 0.2; // MIN_MARGIN in dynamic-model.ts
 const SEED = Number(opt("seed", 7));
 
@@ -78,18 +80,22 @@ const toFrames = (clip) =>
   }));
 
 /** Runs the live segmenter over a clip; returns every segment it would classify. */
-function liveSegments(frames) {
+function liveSegments(frames, early = () => false) {
   const seg = new DynamicSegmenter(MAX_SEGMENT);
   const out = [];
-  let prev = [];
-  let ema = 0;
+  const speed = new HandSpeed();
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
     const dt = i ? (f.t - frames[i - 1].t) / 1000 : 1 / 15;
-    ema = f.hands.length ? ema * 0.6 + (handMotion(prev, f.hands, f.aspect) / dt) * 0.4 : 0;
-    prev = f.hands;
-    const s = seg.push(f, ema, dt);
+    const s = seg.push(f, speed.push(f.t, f.hands, f.aspect), dt);
     if (s) out.push(s);
+    else {
+      const e = seg.early(f.t);
+      if (e && early(e)) {
+        out.push(e);
+        seg.reset();
+      }
+    }
   }
   // a clip that ends mid-movement: the hands leave the frame, as on the live camera
   for (const after of [66, 1000]) {
@@ -309,14 +315,20 @@ function adam(model, lr, n) {
   }
 }
 
+/** One random variant of every clip, plus "no sign" examples, as model input. */
+function makeSet(pool) {
+  const items = pool.map((c) => ({ x: dynamicFeatures(augment(c.segment), DYN_STEPS), target: allClasses.indexOf(c.label) }));
+  const nNone = Math.round(pool.filter((c) => c.label !== DYN_NONE).length * NONE_SHARE);
+  for (let i = 0; i < nNone; i++) items.push({ x: dynamicFeatures(augment(noneExample(pool)), DYN_STEPS), target: allClasses.indexOf(DYN_NONE) });
+  return items;
+}
+
 function train(pool) {
   const model = makeModel(allClasses.length);
-  const noneId = allClasses.indexOf(DYN_NONE);
   const t0 = Date.now();
+  const sets = [];
   for (let epoch = 1; epoch <= EPOCHS; epoch++) {
-    const items = pool.map((c) => ({ c, none: false }));
-    const nNone = Math.round(pool.filter((c) => c.label !== DYN_NONE).length * NONE_SHARE);
-    for (let i = 0; i < nNone; i++) items.push({ c: null, none: true });
+    const items = (sets[epoch % VARIANTS] ??= makeSet(pool));
     for (let i = items.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
       [items[i], items[j]] = [items[j], items[i]];
@@ -326,10 +338,8 @@ function train(pool) {
     for (let b = 0; b < items.length; b += BATCH) {
       const end = Math.min(items.length, b + BATCH);
       for (let k = b; k < end; k++) {
-        const it = items[k];
-        const frames = it.none ? augment(noneExample(pool)) : augment(it.c.segment);
-        const target = it.none ? noneId : allClasses.indexOf(it.c.label);
-        const r = forward(model, dynamicFeatures(frames, DYN_STEPS), true);
+        const { x, target } = items[k];
+        const r = forward(model, x, true);
         loss -= Math.log(r.p[target] + 1e-9);
         backward(model, r, target);
       }
@@ -348,10 +358,10 @@ function predict(model, frames) {
 }
 
 /** The app's decision: a word, or null when unsure or "no sign" (same rule as classifyDynamic). */
-function decide(model, frames) {
+function decide(model, frames, threshold = THRESHOLD) {
   const { best, p } = predict(model, frames);
   const second = Math.max(...p.filter((_, i) => i !== best));
-  return allClasses[best] !== DYN_NONE && p[best] >= THRESHOLD && p[best] - second >= MARGIN ? allClasses[best] : null;
+  return allClasses[best] !== DYN_NONE && p[best] >= threshold && p[best] - second >= MARGIN ? allClasses[best] : null;
 }
 
 // ---- one cross-validation fold (run as a child process) -----------------------------
@@ -361,7 +371,7 @@ if (HOLDOUT) {
   const rows = test.map((c) => {
     const { best, p } = predict(model, c.segment);
     // live: every segment the app would cut from this clip, and what it would write
-    return { label: c.label, sign: c.sign, file: c.file, source: c.source, predicted: allClasses[best], confidence: p[best], decision: decide(model, c.segment), live: c.segs.map((s) => decide(model, s)) };
+    return { label: c.label, sign: c.sign, file: c.file, source: c.source, predicted: allClasses[best], confidence: p[best], decision: decide(model, c.segment), live: liveSegments(c.frames, (e) => decide(model, e, EARLY_THRESHOLD)).map((s) => decide(model, s)) };
   });
   // how often "no sign" inputs from this signer are wrongly read as a sign
   let falseSigns = 0;

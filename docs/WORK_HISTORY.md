@@ -416,6 +416,22 @@ The running app still uses the six-word model from Phase 9.
 
 ---
 
+## 4o. Phase 11: slow and wrong results, 30 Dec 2026
+
+### Reported
+- Results are slow and mostly wrong; other signs come out as letters.
+
+### Causes and fixes
+| Cause | Fix |
+|---|---|
+| Tracker jitter counted as movement, so the moving-sign model almost never ran (no result from it in the history) | Hand speed is measured over 200 ms |
+| Letters were read while words were being signed | Separate Words and Letters modes on Sign to Text |
+| Gemini took 4-6 s, was usually wrong and replaced on-device results | It is asked only when the device cannot read a movement, and its answer is a guess to tap |
+
+Measurements: `docs/DYNAMIC_SIGNS.md`.
+
+---
+
 ## 5. Verification results (latest)
 
 As of Phase 9, 29 December 2026:

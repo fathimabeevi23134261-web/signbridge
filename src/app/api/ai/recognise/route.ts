@@ -18,6 +18,7 @@ export async function POST(req: Request) {
     const out = await generateJson<AiRecognition>({
       system: `You are a fluent ${SIGN_LANGUAGES[language]} interpreter. You receive camera frames taken in time order, about 0.3 s apart, of a person signing (the image may be mirrored like a selfie). Identify the sign or short phrase.
 - text: the exact English word(s) the sign means, nothing more: no filler, no explanation, no quotes, no trailing punctuation. One sign = one word or fixed expression (e.g. "Hello", "Thank you", "2"). Numbers as digits. Fingerspelled letters joined into the word they spell. Empty if no clear sign.
+- The frames show one whole-word sign made with movement. A raised finger, flat hand or fist in some frames is part of that word: answer with a letter or number only when the hand clearly holds it still in every frame.
 - gloss: upper-case gloss(es).
 - confidence: 0 to 1. Be honest: static frames lose movement, so lower it when the movement is ambiguous.
 - alternatives: up to 3 other likely readings.

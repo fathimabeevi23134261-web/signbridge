@@ -7,15 +7,14 @@ import { analyseHand, describeHand } from "@/features/recognition/features";
 import { cropFor, encodeCrop, growBox, type Box } from "./framing";
 import type { AiRecognition } from "./types";
 
-// Hands-free sign reading. While AI is on and the camera runs, every time
-// hands come into view a short segment is recorded (a frame every ~280 ms);
-// when the hands leave, a movement ends or ~3 s pass, the segment is cropped to the signer
-// and sent to Gemini. No button press needed.
+// Hands-free AI guesses. While hands are in view the latest frames are kept in
+// memory (one every GRAB_MS). Only when the on-device model could not read a
+// finished movement does flush() send them, cropped to the signer, to Gemini.
 
 const GRAB_MS = 250;
 const MAX_FRAMES = 10;
-const MAX_SEGMENT_MS = 2600;
-const END_AFTER_NO_HANDS_MS = 250;
+/** Frames are dropped when the hands have been away this long (longer than the segmenter needs to end a sign). */
+const FORGET_AFTER_NO_HANDS_MS = 1000;
 /** Frames sent per segment: fewer images = faster answers; 6 still show the movement. */
 const SEND_FRAMES = 6;
 /** After a quota/busy error, wait this long before calling the AI again. */
@@ -30,8 +29,7 @@ interface Options {
   enabled: boolean;
   language: string;
   context: () => string;
-  /** `span`: when the segment was signed (performance.now() ms), to match it with on-device results. */
-  onResult: (r: AiRecognition, span: { start: number; end: number }) => void;
+  onResult: (r: AiRecognition) => void;
   onError: (message: string) => void;
 }
 
@@ -40,7 +38,6 @@ interface Segment {
   /** On-device finger-state reading taken with each frame. */
   hints: string[];
   box: Box | null;
-  startedAt: number;
   lastGrab: number;
   lastHand: number;
 }
@@ -50,7 +47,7 @@ class AutoReader {
   opts: Options | null = null;
   private seg: Segment | null = null;
   private inflight = false;
-  private queued: { frames: string[]; hints: string; span: { start: number; end: number } } | null = null;
+  private queued: { frames: string[]; hints: string } | null = null;
   private pausedUntil = 0;
   private state: AutoState = "waiting";
 
@@ -76,10 +73,10 @@ class AutoReader {
     this.set(this.seg ? "recording" : "waiting");
   }
 
-  private async send(frames: string[], hints: string, span: { start: number; end: number }) {
+  private async send(frames: string[], hints: string) {
     if (performance.now() < this.pausedUntil) return; // AI recently over quota or busy: do not queue up more waiting
     if (this.inflight) {
-      this.queued = { frames, hints, span }; // keep only the newest waiting segment
+      this.queued = { frames, hints }; // keep only the newest waiting segment
       return;
     }
     const o = this.opts;
@@ -87,7 +84,7 @@ class AutoReader {
     this.inflight = true;
     this.set("reading");
     try {
-      o.onResult(await ai.recognise(frames, o.language, o.context(), hints), span);
+      o.onResult(await ai.recognise(frames, o.language, o.context(), hints));
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (/quota|busy|too many|429|503/i.test(message)) this.pausedUntil = performance.now() + ERROR_BACKOFF_MS;
@@ -96,7 +93,7 @@ class AutoReader {
       this.inflight = false;
       const next = this.queued;
       this.queued = null;
-      if (next && this.opts?.enabled) void this.send(next.frames, next.hints, next.span);
+      if (next && this.opts?.enabled) void this.send(next.frames, next.hints);
       else this.idle();
     }
   }
@@ -126,13 +123,18 @@ class AutoReader {
     void this.send(
       idx.map((i) => encodeCrop(s.frames[i], crop)),
       hints,
-      { start: s.startedAt, end: s.lastHand },
     );
   }
 
-  /** The signer finished a movement: read what was recorded now instead of waiting for the segment to fill up. */
+  /** The on-device model could not read the finished movement: send its frames. */
   flush() {
-    if (this.seg && this.seg.frames.length >= MIN_FRAMES) this.finish();
+    this.finish();
+  }
+
+  /** The movement was read on the device: its frames are not needed. */
+  discard() {
+    this.seg = null;
+    if (!this.inflight) this.idle();
   }
 
   /** Call from the camera's onFrame. */
@@ -145,21 +147,25 @@ class AutoReader {
     let s = this.seg;
     if (!s) {
       if (!hands.length) return;
-      s = this.seg = { frames: [], hints: [], box: null, startedAt: now, lastGrab: 0, lastHand: now };
+      s = this.seg = { frames: [], hints: [], box: null, lastGrab: 0, lastHand: now };
       if (!this.inflight) this.set("recording");
     }
     if (hands.length) {
       s.lastHand = now;
       s.box = growBox(s.box, hands);
-      if (now - s.lastGrab >= GRAB_MS && s.frames.length < MAX_FRAMES) {
+      if (now - s.lastGrab >= GRAB_MS) {
         s.frames.push(this.grab(video));
         s.hints.push(
           hands.map((h, i) => `${hands.length > 1 ? `hand ${i + 1}: ` : ""}${describeHand(analyseHand(h.landmarks, r!.aspect, h.handedness === "Left", h.world))}`).join(" | "),
         );
         s.lastGrab = now;
+        if (s.frames.length > MAX_FRAMES) {
+          s.frames.shift();
+          s.hints.shift();
+        }
       }
     }
-    if (s.frames.length >= MAX_FRAMES || now - s.startedAt > MAX_SEGMENT_MS || now - s.lastHand > END_AFTER_NO_HANDS_MS) this.finish();
+    if (now - s.lastHand > FORGET_AFTER_NO_HANDS_MS) this.discard();
   }
 }
 

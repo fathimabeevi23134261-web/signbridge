@@ -39,8 +39,9 @@ export function loadHandLandmarker(): Promise<HandLandmarker> {
           baseOptions: { modelAssetPath: "/mediapipe/models/hand_landmarker.task", delegate },
           runningMode: "VIDEO",
           numHands: 2,
-          minHandDetectionConfidence: 0.6,
-          minHandPresenceConfidence: 0.6,
+          // Keep these equal to scripts/extract-dynamic.mjs: the moving-sign model was trained on hands read this way.
+          minHandDetectionConfidence: 0.5,
+          minHandPresenceConfidence: 0.5,
           minTrackingConfidence: 0.5,
         });
       try {

@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { classifyDynamic, DYN_INPUT, DYN_NONE, DYN_PER_HAND, DYN_STEPS, DynamicSegmenter, dynamicFeatures, trimSegment, type DynamicModel, type DynFrame, type DynHand } from "@/features/recognition/dynamic-model";
-import { handMotion } from "@/features/recognition/isl-model";
+import { HandSpeed } from "@/features/recognition/isl-model";
 
 /** A flat open hand with its wrist at (x, y), `size` tall, in normalised image coordinates. */
 function hand(x: number, y: number, size = 0.15, handedness: "Left" | "Right" = "Right"): DynHand {
@@ -23,14 +23,11 @@ function clip(seconds: number, at: (t: number) => DynHand[], aspect = 16 / 9): D
 function segments(frames: DynFrame[]): DynFrame[][] {
   const seg = new DynamicSegmenter();
   const out: DynFrame[][] = [];
-  let prev: DynHand[] = [];
-  let ema = 0;
+  const speed = new HandSpeed();
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i];
     const dt = i ? (f.t - frames[i - 1].t) / 1000 : 0.04;
-    ema = f.hands.length ? ema * 0.6 + (handMotion(prev, f.hands, f.aspect) / dt) * 0.4 : 0;
-    prev = f.hands;
-    const s = seg.push(f, ema, dt);
+    const s = seg.push(f, speed.push(f.t, f.hands, f.aspect), dt);
     if (s) out.push(s);
   }
   return out;
@@ -58,10 +55,26 @@ describe("dynamic sign features", () => {
     assert.ok(f.every((v) => Math.abs(v) < 4), `largest ${Math.max(...f.map(Math.abs))}`);
   });
 
-  it("puts the Right and Left hands in fixed slots", () => {
-    const f = dynamicFeatures(clip(1, () => [hand(0.3, 0.7, 0.15, "Left")]));
-    assert.equal(f[0], 0, "slot 0 (Right) empty");
-    assert.equal(f[DYN_PER_HAND], 1, "slot 1 (Left) present");
+  it("reads a left-handed signer like a right-handed one", () => {
+    const path = (t: number) => 0.3 + t * 0.3;
+    const flip = (h: DynHand): DynHand => ({ handedness: h.handedness === "Left" ? "Right" : "Left", landmarks: h.landmarks.map((p) => ({ x: 1 - p.x, y: p.y })) });
+    const right = dynamicFeatures(clip(1, (t) => [hand(path(t), 0.7)]));
+    const left = dynamicFeatures(clip(1, (t) => [flip(hand(path(t), 0.7))]));
+    assert.equal(right[0], 1);
+    for (let i = 0; i < right.length; i++) assert.ok(Math.abs(right[i] - left[i]) < 1e-4, `feature ${i}`);
+  });
+
+  it("puts the hand that moves most in the first slot", () => {
+    const f = dynamicFeatures(clip(1, (t) => [hand(0.2 + t * 0.3, 0.7, 0.15, "Left"), hand(0.8, 0.7)]));
+    const travel = (slot: number) => Math.abs(f[(DYN_STEPS - 1) * 2 * DYN_PER_HAND + slot * DYN_PER_HAND + 1] - f[slot * DYN_PER_HAND + 1]);
+    assert.ok(travel(0) > 0.5 && travel(1) < 0.01);
+  });
+
+  it("fills a short tracking gap but not a long one", () => {
+    const gap = (from: number, to: number) => dynamicFeatures(clip(2, (t) => (t > from && t < to ? [] : [hand(0.3 + t * 0.2, 0.7)])));
+    const present = (f: Float32Array) => Array.from({ length: DYN_STEPS }, (_, s) => f[s * 2 * DYN_PER_HAND]).filter(Boolean).length;
+    assert.equal(present(gap(0.8, 1.1)), DYN_STEPS);
+    assert.ok(present(gap(0.5, 1.5)) < DYN_STEPS);
   });
 
   it("trims frames without hands at both ends", () => {
@@ -85,6 +98,21 @@ describe("dynamic segmenter", () => {
     assert.equal(segs.length, 1);
     const len = segs[0].at(-1)!.t - segs[0][0].t;
     assert.ok(len > 1000 && len < 2600, `segment ${len} ms`);
+  });
+
+  it("notices the end of a sign at any camera frame rate, despite tracker jitter", () => {
+    let seed = 1;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
+    for (const fps of [10, 15, 25, 30]) {
+      const frames: DynFrame[] = Array.from({ length: 5 * fps }, (_, i) => {
+        const t = i / fps;
+        const h = hand(t < 1 || t > 2.5 ? 0.5 : 0.5 + 0.15 * Math.sin((t - 1) * 2 * Math.PI), 0.7);
+        return { t: t * 1000, aspect: 16 / 9, hands: [{ ...h, landmarks: h.landmarks.map((p) => ({ x: p.x + rand() * 0.003, y: p.y + rand() * 0.004 })) }] };
+      });
+      const segs = segments(frames);
+      assert.equal(segs.length, 1, `${fps} fps`);
+      assert.ok(segs[0].at(-1)!.t < 3500, `${fps} fps: ended at ${segs[0].at(-1)!.t} ms`);
+    }
   });
 
   it("ends a segment when the hands leave the frame", () => {
@@ -116,9 +144,9 @@ const MODEL_PATH = "public/models/isl-dynamic.json";
 describe("trained dynamic sign model", { skip: !existsSync(MODEL_PATH) && "model not trained yet" }, () => {
   const model = existsSync(MODEL_PATH) ? (JSON.parse(readFileSync(MODEL_PATH, "utf8")) as DynamicModel) : null;
 
-  it("has the six communication words plus 'no sign', with a matching input size", () => {
+  it("has the thirteen trained words plus 'no sign', with a matching input size", () => {
     assert.ok(model);
-    assert.deepEqual(model.classes, ["Good Morning", "Hello", "Hug", "Thank you", "What_is_your_name", "Wrong", DYN_NONE]);
+    assert.deepEqual(model.classes, ["Alright", "Father", "Good Morning", "Hello", "Hospital", "House", "How are you", "Hug", "Mother", "School", "Thank you", "What_is_your_name", "Wrong", DYN_NONE]);
     assert.ok(model.classes.includes(DYN_NONE));
     assert.equal(model.layers[0].in, DYN_INPUT);
     assert.equal(model.steps, DYN_STEPS);

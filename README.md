@@ -15,7 +15,7 @@ Optional features that need internet and a Gemini API key in `.env.local` (see `
 |---|---|---|
 | Speech to text (push to talk) | Text to Sign, **Speak** | Up to 30 s of microphone audio (16 kHz WAV) |
 | Text to sign for any word | Text to Sign | The typed text. Curated ISL clips are used where they exist; Gemini orders the signs and animates the rest |
-| Read any sign | Sign to Text, **Read with AI** | 8 still camera frames, only when pressed |
+| Guess a sign | Sign to Text, **Words** | Up to 6 still camera frames when the on-device model cannot read a movement (8 with **Read with AI**). The guess is shown to tap and is never written by itself |
 | Learner feedback | **Practice** page | 8 still frames of the attempt and the target sign |
 
 **AI-learned signs.** Each sign Gemini animates is stored in the `ai_signs` table and reused from then on (also offline), so a word is generated once and plays the same way every time. Practice → AI-learned lists them; remove a sign that looks wrong and it is generated again next time. AI-generated signs are labelled *AI-generated · unverified* everywhere. They can be wrong, especially for ISL, where public training data is scarce: confirm them with a fluent signer or the ISLRTC dictionary before teaching them.
