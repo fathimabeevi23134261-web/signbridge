@@ -47,7 +47,7 @@ export default function Avatar3D({
     if (!el || !box) return;
     let s: SignerScene;
     try {
-      s = new SignerScene(el);
+      s = new SignerScene(el, (message) => latest.current.onError(message));
     } catch (e) {
       latest.current.onError(e instanceof Error ? e.message : String(e));
       return;

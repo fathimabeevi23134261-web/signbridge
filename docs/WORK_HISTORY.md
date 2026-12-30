@@ -440,6 +440,14 @@ Measurements: `docs/DYNAMIC_SIGNS.md`.
 
 ---
 
+## 4q. Phase 13: human 3D signer, 30 Dec 2026
+
+- The drawn 3D figure was replaced by a skinned human character (`public/avatar/signer.glb`, 1.6 MB, CC0 sources listed beside it) with 15 finger bones per hand, forearm twist and 13 face shapes, wearing a red top with the SignBridge mark.
+- `HumanRig.ts` drives it from the same resolved poses. Clips, timing, kinematics and contact points were not changed. If the file cannot load, the player falls back to the 2D signer as before.
+- Check over all 31 clips (1,504 hand poses): drawn fingertips are within 2.2 stage units of the positions in `kinematics.ts` (the head is 100 units tall).
+
+---
+
 ## 5. Verification results (latest)
 
 As of Phase 9, 29 December 2026:
