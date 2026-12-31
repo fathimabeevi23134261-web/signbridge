@@ -1,10 +1,15 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanRig, loadHuman } from "./HumanRig";
+import { HeroRig, loadHero } from "./HeroRig";
 import type { Pose3D } from "./pose3d";
 
 // Imperative three.js renderer for the 3D signer: camera, lights, motion trail
-// and drawing on demand. The character itself is in HumanRig.ts.
+// and drawing on demand. The characters are in HumanRig.ts (every sign) and
+// HeroRig.ts (the home page greeting).
+
+export type Character = "signer" | "hero";
+const load = (c: Character): Promise<HumanRig | HeroRig> => (c === "hero" ? loadHero().then((m) => new HeroRig(m)) : loadHuman().then((m) => new HumanRig(m)));
 
 export type CameraPreset = "front" | "threeQuarter" | "side" | "signer";
 
@@ -16,6 +21,8 @@ const PRESETS: Record<CameraPreset, { pos: THREE.Vector3; target: THREE.Vector3;
   // space, so left and right are as the signer sees their own hands
   signer: { pos: new THREE.Vector3(0, 322, 4), target: new THREE.Vector3(0, 160, 64), fov: 52 },
 };
+/** The hero is framed from the chest up, with room for the waving arm. */
+const HERO_VIEW = { pos: new THREE.Vector3(-32, 242, 500), target: new THREE.Vector3(-32, 236, 30), fov: 28 };
 const CLOSEUP_TARGET = new THREE.Vector3(0, 175, 0);
 
 function materials() {
@@ -34,9 +41,10 @@ export class SignerScene {
   private camera = new THREE.PerspectiveCamera(28, 480 / 420, 10, 6000);
   private controls: OrbitControls;
   private root = new THREE.Group(); // mirrored for a left-dominant signer
-  private human: HumanRig | null = null;
+  private human: HumanRig | HeroRig | null = null;
   private pose: Pose3D | null = null;
   private disposed = false;
+  private compiling: Promise<unknown> | null = null;
   private trailAll: THREE.Mesh | null = null;
   private trailDone: THREE.Mesh | null = null;
   private mats: Mats;
@@ -46,7 +54,7 @@ export class SignerScene {
   private preset: CameraPreset = "front";
   private view: Pose3D["view"] = "avatar";
 
-  constructor(canvas: HTMLCanvasElement, onError: (message: string) => void = () => {}) {
+  constructor(canvas: HTMLCanvasElement, onError: (message: string) => void = () => {}, private character: Character = "signer", onReady: () => void = () => {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -70,6 +78,8 @@ export class SignerScene {
     fill.position.set(420, 260, 380);
     const rim = new THREE.DirectionalLight(0xffffff, 0.9);
     rim.position.set(60, 420, -520);
+    // it casts no shadow, so it would shine through the hero's hair onto the forehead
+    rim.visible = character !== "hero";
     this.scene.add(key, key.target, fill, rim);
 
     // a faint backdrop catches the signer's shadow (depth cue)
@@ -79,19 +89,22 @@ export class SignerScene {
     this.scene.add(backdrop);
 
     this.scene.add(this.root);
-    loadHuman().then(
-      (model) => {
+    load(character)
+      .then(async (human) => {
         if (this.disposed) return;
-        this.human = new HumanRig(model);
-        this.root.add(this.human.group);
-        this.human.setMirrored(this.root.scale.x < 0);
-        if (this.pose) this.human.setPose(this.pose);
+        // the hero has many materials: compiling them on the first frame would freeze the page
+        if (character === "hero") await (this.compiling = this.renderer.compileAsync(human.group, this.camera, this.scene));
+        if (this.disposed) return;
+        this.human = human;
+        this.root.add(human.group);
+        human.setMirrored(this.root.scale.x < 0);
+        if (this.pose) human.setPose(this.pose);
         this.applyPreset(this.preset, false);
-      },
-      (e) => {
+        onReady();
+      })
+      .catch((e) => {
         if (!this.disposed) onError(e instanceof Error ? e.message : "The 3D signer could not be loaded");
-      },
-    );
+      });
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
@@ -101,6 +114,8 @@ export class SignerScene {
     this.controls.enableZoom = false;
     this.controls.minDistance = 160;
     this.controls.maxDistance = 1500;
+    // the hero character is only complete from the waist up: no views from below
+    if (character === "hero") this.controls.maxPolarAngle = Math.PI / 2;
     // OrbitControls sets touch-action:none, which would trap page scrolling on
     // phones; keep vertical swipes for the page, horizontal drags turn the signer
     canvas.style.touchAction = "pan-y";
@@ -170,7 +185,7 @@ export class SignerScene {
   }
 
   private applyPreset(preset: CameraPreset, animate: boolean) {
-    let p = PRESETS[preset];
+    let p = this.character === "hero" ? HERO_VIEW : PRESETS[preset];
     if (this.view === "closeup") {
       // close-up hand: same viewing angles, aimed at the hand, no body to look out from
       const base = preset === "signer" ? PRESETS.front : p;
@@ -242,7 +257,9 @@ export class SignerScene {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     Object.values(this.mats).forEach((m) => m.dispose());
-    this.renderer.dispose();
+    // three.js still polls the shaders it is compiling, so let it finish first
+    if (this.compiling) void this.compiling.finally(() => this.renderer.dispose());
+    else this.renderer.dispose();
   }
 }
 

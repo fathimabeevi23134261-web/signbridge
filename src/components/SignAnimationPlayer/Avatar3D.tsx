@@ -3,7 +3,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Vector3 } from "three";
 import type { Pose3D } from "@/animation/three/pose3d";
-import { SignerScene, type CameraPreset } from "@/animation/three/SignerScene";
+import { SignerScene, type CameraPreset, type Character } from "@/animation/three/SignerScene";
 
 export interface Avatar3DApi {
   zoom: (factor: number) => void;
@@ -23,6 +23,8 @@ export default function Avatar3D({
   label,
   apiRef,
   onError,
+  character = "signer",
+  onReady,
 }: {
   pose: Pose3D;
   trail: { points: Vector3[]; progress: number } | null;
@@ -32,13 +34,16 @@ export default function Avatar3D({
   label: string;
   apiRef?: RefObject<Avatar3DApi | null>;
   onError: (message: string) => void;
+  character?: Character;
+  /** the character has loaded and is about to be drawn */
+  onReady?: () => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<SignerScene | null>(null);
-  const latest = useRef({ pose, trail, mirrored, preset, onError });
+  const latest = useRef({ pose, trail, mirrored, preset, onError, onReady });
   useEffect(() => {
-    latest.current = { pose, trail, mirrored, preset, onError };
+    latest.current = { pose, trail, mirrored, preset, onError, onReady };
   });
 
   useEffect(() => {
@@ -47,7 +52,7 @@ export default function Avatar3D({
     if (!el || !box) return;
     let s: SignerScene;
     try {
-      s = new SignerScene(el, (message) => latest.current.onError(message));
+      s = new SignerScene(el, (message) => latest.current.onError(message), character, () => latest.current.onReady?.());
     } catch (e) {
       latest.current.onError(e instanceof Error ? e.message : String(e));
       return;
@@ -73,7 +78,7 @@ export default function Avatar3D({
       s.dispose();
       scene.current = null;
     };
-  }, [apiRef]);
+  }, [apiRef, character]);
 
   useEffect(() => {
     scene.current?.setPose(pose);

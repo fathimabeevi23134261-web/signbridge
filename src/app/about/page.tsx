@@ -107,6 +107,17 @@ export default function Page() {
               ]}
             />
             <p className="text-sm">Words outside the vocabulary are reported as not available. They are never replaced by another sign.</p>
+            <p className="text-sm">
+              Character on the home page:{" "}
+              <a href="https://sketchfab.com/3d-models/free-stylized-cartoon-girl-rigged-character-dcaa822909ae4e04ad7eb85bc371a8c4" className="font-semibold text-primary underline-offset-2 hover:underline">
+                Free Stylized Cartoon Girl Rigged Character
+              </a>{" "}
+              by Canino3d, licensed under{" "}
+              <a href="http://creativecommons.org/licenses/by/4.0/" className="font-semibold text-primary underline-offset-2 hover:underline">
+                CC BY 4.0
+              </a>
+              , modified for this app.
+            </p>
           </Section>
 
           <Section id="privacy">

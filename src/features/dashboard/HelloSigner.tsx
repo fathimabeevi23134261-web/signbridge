@@ -10,13 +10,13 @@ import { useAvatarMode } from "@/components/SignAnimationPlayer/avatar-mode";
 
 const Avatar3D = dynamic(() => import("@/components/SignAnimationPlayer/Avatar3D"), { ssr: false });
 const timeline = compileTimeline([SIGN_CLIP_MAP.hello]);
-/** The moment shown in /avatar/hello.webp, so the live signer takes over without a jump. */
+/** The moment shown in /avatar/hero.webp, so the live character takes over without a jump. */
 const STILL = (timeline.clips[0].start + timeline.clips[0].end) / 2;
-/** After the model has loaded: time to draw its first frame before it replaces the picture. */
-const SETTLE_MS = 250;
+/** Longest step the sign may advance in one frame. */
+const MAX_STEP_MS = 50;
 
 /**
- * The app's own signer greeting the visitor. A picture until Play is pressed:
+ * A character greeting the visitor with the app's own Hello sign. A picture until Play is pressed:
  * the 3D engine is not loaded for people who only pass through.
  */
 export function HelloSigner({ reviewed }: { reviewed: boolean }) {
@@ -24,36 +24,31 @@ export function HelloSigner({ reviewed }: { reviewed: boolean }) {
   const [run, setRun] = useState(0);
   const [time, setTime] = useState(STILL);
   const [live, setLive] = useState(false);
-  const onError = useCallback(() => setRun(0), []); // back to the picture
+  const [ready, setReady] = useState(false);
+  const onReady = useCallback(() => setReady(true), []);
+  const onError = useCallback(() => {
+    // back to the picture
+    setRun(0);
+    setReady(false);
+    setLive(false);
+  }, []);
 
   useEffect(() => {
-    if (run === 0) return;
-    let raf = 0;
-    let gone = false;
-    let t0 = 0;
-    const tick = (now: number) => {
-      const t = now - t0;
-      if (t >= timeline.duration) return setTime(STILL);
-      if (t >= 0) {
-        setLive(true);
-        setTime(t);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    // the same cached model the canvas uses, so this only waits for it
-    import("@/animation/three/HumanRig")
-      .then((h) => h.loadHuman())
-      .then(() => {
-        if (gone) return;
-        t0 = performance.now() + SETTLE_MS;
-        raf = requestAnimationFrame(tick);
-      })
-      .catch(() => !gone && setRun(0));
-    return () => {
-      gone = true;
-      cancelAnimationFrame(raf);
-    };
-  }, [run]);
+    if (run === 0 || !ready) return;
+    let last = 0;
+    let t = 0;
+    let raf = requestAnimationFrame(function tick(now) {
+      // a slow frame (the first one uploads the textures) must not skip the sign
+      if (last) t += Math.min(now - last, MAX_STEP_MS);
+      last = now;
+      // the first frames draw the character behind the picture
+      if (t > 0) setLive(true);
+      const done = t >= timeline.duration;
+      setTime(done ? STILL : t);
+      if (!done) raf = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [run, ready]);
 
   const showLive = live && run > 0;
   return (
@@ -61,10 +56,10 @@ export function HelloSigner({ reviewed }: { reviewed: boolean }) {
       <div aria-hidden="true" className="ambient absolute inset-x-[8%] top-[4%] aspect-square animate-float rounded-full bg-[radial-gradient(closest-side,rgb(255_255_255/0.34),rgb(170_150_255/0.18)_60%,transparent)]" />
       <div className="relative aspect-[480/420]">
         {/* eslint-disable-next-line @next/next/no-img-element -- one fixed, already compressed picture */}
-        <img src="/avatar/hello.webp" alt="The SignBridge signer raising a hand to sign Hello" width={960} height={840} fetchPriority="high" className={`absolute inset-0 h-full w-full transition-opacity duration-300 ${showLive ? "opacity-0" : ""}`} />
+        <img src="/avatar/hero.webp" alt="A 3D character with long red hair raising a hand to sign Hello" width={960} height={840} fetchPriority="high" className={`absolute inset-0 h-full w-full transition-opacity duration-300 ${showLive ? "opacity-0" : ""}`} />
         {run > 0 && (
           <div className={`absolute inset-0 transition-opacity duration-300 ${showLive ? "" : "opacity-0"}`}>
-            <Avatar3D pose={resolvePose3d(timeline, time)} trail={null} mirrored={false} preset="front" animateCamera={false} label="The SignBridge signer signing Hello" onError={onError} />
+            <Avatar3D character="hero" pose={resolvePose3d(timeline, time)} trail={null} mirrored={false} preset="front" animateCamera={false} label="A 3D character signing Hello" onError={onError} onReady={onReady} />
           </div>
         )}
       </div>
