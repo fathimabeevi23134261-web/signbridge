@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { connection } from "next/server";
+import { SIGNS } from "@/features/recognition/sign-loader";
 import { getDb, vocabularySummary } from "@/lib/db";
 
 // Vocabulary counts for the home and About pages, read from the local SQLite
@@ -24,10 +25,9 @@ export async function HomeVocabularyLine() {
   await connection();
   const { summary } = readCounts();
   const still = modelLabels("isl-mlp.json").length;
-  const moving = modelLabels("isl-dynamic.json").length;
   return (
     <>
-      A limited, curated vocabulary: the camera reads {still} letters and numbers and {moving} moving signs, and the signer plays {summary.animated} animated signs, each labelled with its review status. Not a
+      A limited, curated vocabulary: the camera reads {SIGNS.words.length} words, {SIGNS.sentences.length} sentences and {still} letters and numbers, and the signer plays {summary.animated} animated signs, each labelled with its review status. Not a
       replacement for a qualified interpreter.
     </>
   );

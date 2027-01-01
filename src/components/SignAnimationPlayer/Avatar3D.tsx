@@ -3,7 +3,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Vector3 } from "three";
 import type { Pose3D } from "@/animation/three/pose3d";
-import { SignerScene, type CameraPreset, type Character } from "@/animation/three/SignerScene";
+import { SignerScene, type CameraView, type Character } from "@/animation/three/SignerScene";
 
 export interface Avatar3DApi {
   zoom: (factor: number) => void;
@@ -23,13 +23,13 @@ export default function Avatar3D({
   label,
   apiRef,
   onError,
-  character = "signer",
+  character = "hero",
   onReady,
 }: {
   pose: Pose3D;
   trail: { points: Vector3[]; progress: number } | null;
   mirrored: boolean;
-  preset: CameraPreset;
+  preset: CameraView;
   animateCamera: boolean;
   label: string;
   apiRef?: RefObject<Avatar3DApi | null>;

@@ -5,7 +5,14 @@ const TIMEOUT_MS = 10_000;
 /** Supabase returns at most this many rows per request by default. */
 const PAGE = 1000;
 
-export class StoreError extends Error {}
+export class StoreError extends Error {
+  /** HTTP status of the refused request, when there was one. */
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function supabaseConfigured(): boolean {
   return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
@@ -40,7 +47,7 @@ export async function supabase<T = unknown>(path: string, init: { method?: strin
     console.error(`[supabase] ${init.method ?? "GET"} ${path.split("?")[0]} HTTP ${res.status} ${code}`);
     if (code === "PGRST205" || code === "42P01") throw new StoreError("The Supabase tables are missing. Run supabase/schema.sql in the Supabase SQL Editor.");
     if (res.status === 401 || res.status === 403) throw new StoreError("Supabase refused the server key. Check SUPABASE_SECRET_KEY and the grants in supabase/schema.sql.");
-    throw new StoreError(`Supabase request failed (${res.status}).`);
+    throw new StoreError(`Supabase request failed (${res.status}).`, res.status);
   }
   return text ? (JSON.parse(text) as T[]) : [];
 }

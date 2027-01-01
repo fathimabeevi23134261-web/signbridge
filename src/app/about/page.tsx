@@ -89,12 +89,28 @@ export default function Page() {
                 "The webcam frame is read in memory by the browser.",
                 "MediaPipe Hand Landmarker finds 21 points per hand, on this computer.",
                 "Points are normalised relative to the wrist and palm size.",
-                "Small trained models score ISL letters, numbers and a set of everyday moving signs. You can also use handshape rules or a model trained on your own samples.",
-                "A held sign must pass a confidence threshold and a stability check. A moving sign is read when the movement ends.",
+                "MediaPipe Pose Landmarker finds the nose and shoulders, so that a sign at the chin differs from one at the chest.",
+                "Small trained models score ISL words, whole sentences, letters and numbers, each on its own. You can also use handshape rules or a model trained on your own samples.",
+                "A held sign must pass a confidence threshold and a stability check. A word or sentence is read when the hands rest.",
                 "The text is shown, can be spoken or corrected, and is logged in the history.",
               ]}
             />
-            <p className="text-sm">If the best score is below the threshold, or two signs score too closely, the app says “Not recognised” instead of guessing.</p>
+            <p className="text-sm">If the best score is below the threshold, or two signs score too closely, the app says “Not recognised” instead of guessing. For words and sentences it then offers its closest matches to tap.</p>
+            <p className="text-sm">
+              The words were learned from{" "}
+              <a href="https://zenodo.org/records/4010759" className="font-semibold text-primary underline-offset-2 hover:underline">
+                INCLUDE
+              </a>{" "}
+              (AI4Bharat) and the sentences from{" "}
+              <a href="https://data.mendeley.com/datasets/kcmpdxky7p/1" className="font-semibold text-primary underline-offset-2 hover:underline">
+                ISL-CSLTR
+              </a>{" "}
+              (Elakkiya R, Natarajan B), both licensed under CC BY 4.0. Only hand and body positions were used. The{" "}
+              <a href="/isl-100-words-100-sentences.pdf" className="font-semibold text-primary underline-offset-2 hover:underline">
+                guide (PDF)
+              </a>{" "}
+              shows every sign.
+            </p>
           </Section>
 
           <Section id="text-to-sign">
@@ -108,7 +124,7 @@ export default function Page() {
             />
             <p className="text-sm">Words outside the vocabulary are reported as not available. They are never replaced by another sign.</p>
             <p className="text-sm">
-              Character on the home page:{" "}
+              The signer:{" "}
               <a href="https://sketchfab.com/3d-models/free-stylized-cartoon-girl-rigged-character-dcaa822909ae4e04ad7eb85bc371a8c4" className="font-semibold text-primary underline-offset-2 hover:underline">
                 Free Stylized Cartoon Girl Rigged Character
               </a>{" "}
@@ -125,7 +141,7 @@ export default function Page() {
               <li>Webcam frames are analysed in memory and discarded. No video, images or audio are recorded or stored.</li>
               <li>The hand model, its runtime and the fonts are served from this app’s own folder. No CDN or analytics is used.</li>
               <li>
-                <b>AI assist</b> (on by default, switch on each page) sends data to Google Gemini only when you use an AI feature: your typed text, a voice recording when you press Speak, or 8 still camera frames when you press Read with AI or Check my sign. Turn it off to keep everything on this device.
+                <b>AI assist</b> (on by default, switch on each page) sends data to Google Gemini only when you use an AI feature: your typed text, a voice recording when you press Speak, or 8 still camera frames when you press Check my sign on the Practice page. Sign to Text never uses it. Turn it off to keep everything on this device.
               </li>
               <li>
                 History, corrections and training samples (numbers describing landmarks, not pictures) are stored in the app’s own Supabase database when one is connected, otherwise in <code className="font-mono text-sm">data/signbridge.db</code> on this computer. You can clear them at any time.
@@ -155,10 +171,10 @@ export default function Page() {
             <ul className="list-disc space-y-1.5 pl-5">
               <li>It is not an interpreter and does not translate ISL conversations. It handles one sign, phrase or short sentence at a time.</li>
               <li>
-                The built-in recogniser works on this device and reads isolated signs only: ISL letters, numbers and a set of everyday moving signs. It does not understand facial expression, spatial grammar or continuous signing.
+                The built-in recogniser works on this device and knows a fixed list of ISL words, sentences, letters and numbers. A sentence is recognised as a whole, only as it was recorded. It does not understand facial expression, spatial grammar or free signing.
               </li>
               <li>
-                <b>AI assist</b> reads a sign from camera frames taken about 0.3 s apart, so it can see some movement and both hands. Its answer is a model’s guess, not a checked reading, and it can be wrong.
+                On the Practice page, <b>AI assist</b> checks a sign from camera frames taken about 0.3 s apart, so it can see some movement and both hands. Its answer is a model’s guess, not a checked reading, and it can be wrong.
               </li>
               <li>
                 Without AI assist, typed English is signed in typed order using the curated words and phrases, and words outside that vocabulary are skipped. This order is not ISL grammar. With AI assist, the text is reordered

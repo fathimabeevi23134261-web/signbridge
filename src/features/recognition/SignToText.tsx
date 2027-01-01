@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Camera, Check, CircleCheck, CircleDot, Copy, Ear, Eraser, Hand, LoaderCircle, ScanLine, Sparkles, TriangleExclamationPoint, CircleExclamationPoint, Volume2, VolumeX, type LucideIcon, Lightbulb, Ruler } from "lucide-react";
+import { Camera, Check, CircleCheck, CircleDot, Copy, Ear, Eraser, Hand, LoaderCircle, ScanLine, TriangleExclamationPoint, CircleExclamationPoint, Volume2, VolumeX, type LucideIcon, Lightbulb, Ruler } from "lucide-react";
 import { CameraPanel, type CameraStatus, type FrameResult } from "@/components/CameraPanel/CameraPanel";
 import { ConfidenceMeter } from "@/components/RecognitionResult/ConfidenceMeter";
 import { HandGlyph } from "@/components/RecognitionResult/HandGlyph";
@@ -20,20 +20,18 @@ import { Stabiliser, type StableState } from "./stabiliser";
 import { stageOf } from "./stage";
 import { StageStatus } from "./StageStatus";
 import { classifyIsl, HandSpeed, ISL_DIGITS, ISL_LETTERS, islLabel, loadIslModel, type IslModel } from "./isl-model";
-import { classifyDynamic, DYN_NONE, dynamicFeatures, DynamicSegmenter, loadDynamicModel, type DynamicModel } from "./dynamic-model";
+import { dynamicFeatures, DynamicSegmenter, loadDynamicModel, type DynamicModel } from "./dynamic-model";
+import { loadSignModel, SIGNS } from "./sign-loader";
+import { classifySign, SIGN_NONE, type SignFrame, type SignModel, type SignSet } from "./sign-model";
+import { SEGMENT_MS } from "./sign-timing";
 import { matchTaught, TAKES_WANTED, taughtId, withSign } from "./taught-signs";
 import { taughtStore, TeachSign } from "./TeachSign";
-import { AiBar } from "@/features/ai/components";
-import { ai, useAiReady } from "@/features/ai/client";
-import { CaptureOverlay, useFrameCapture } from "@/features/ai/capture";
-import { useAutoSignReader } from "@/features/ai/auto-reader";
-import { growBox, type Box } from "@/features/ai/framing";
-import type { AiRecognition } from "@/features/ai/types";
 
 const ISL_CLASSES = [...ISL_LETTERS, ...ISL_DIGITS];
 const LABEL: Record<string, string> = {
   ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])),
   ...Object.fromEntries(ISL_CLASSES.map((c) => [c, islLabel(c)])),
+  ...Object.fromEntries([...SIGNS.words, ...SIGNS.sentences].map((e) => [e.id, e.label])),
   [NONE_LABEL]: "Not a supported sign",
 };
 /** A fingerspelled word ends when no hand is seen for this long. */
@@ -45,17 +43,19 @@ const ISL_MAX_MOTION = 1.05;
 const MOVING = "__moving__";
 /** Letters are not read until the hands have been still this long after moving. */
 const SETTLE_AFTER_MOTION_MS = 200;
-/** The moving-sign model must be at least this sure to write a word. */
-const DYN_MIN_CONFIDENCE = 0.5;
-/** To write a word at the first short pause, before the sign is certainly over, it must be surer. */
-const DYN_EARLY_CONFIDENCE = 0.8;
+/** While a sign is being made, the likely reading is previewed this often… */
+const PREVIEW_MS = 200;
+/** …once the model is at least this sure. */
+const PREVIEW_MIN = 0.45;
+/** A guess is offered to tap when nothing was sure enough to write, if it is at least this likely. */
+const GUESS_MIN = 0.08;
 const MIN_SAMPLES_PER_CLASS = 20;
 const MIN_SESSIONS_PER_CLASS = 2;
 /** Below this, a declined prediction is described as an unsupported handshape rather than a low-confidence match. */
 const LOW_CONFIDENCE_FLOOR = 0.45;
 type Mode = "isl" | "rules" | "knn";
 /** What the signer is doing. Kept apart, because hands making a word pass through shapes that look like letters. */
-type Reading = "words" | "letters";
+type Reading = SignSet | "letters";
 interface Logged {
   key: number;
   id: number | null;
@@ -64,7 +64,7 @@ interface Logged {
   at: Date;
   feedback: "pending" | "confirmed" | "corrected";
   correctedTo?: string;
-  /** Read by the on-device moving-sign model. */
+  /** Read by the word or sentence model. */
   dynamic?: boolean;
 }
 
@@ -146,30 +146,47 @@ export function SignToText() {
       },
     );
   }, []);
-  // on-device moving-sign model (IDSLD and INCLUDE, 13 signs)
-  const [dynModel, setDynModel] = useState<DynamicModel | null>(null);
-  const [dynError, setDynError] = useState("");
-  const dynRef = useRef<DynamicModel | null>(null);
-  const segmenter = useRef(new DynamicSegmenter());
+  // word and sentence models: each is loaded when it is first needed
+  const signSet: SignSet = reading === "sentences" ? "sentences" : "words";
+  const [signModels, setSignModels] = useState<Partial<Record<SignSet, SignModel>>>({});
+  const [signError, setSignError] = useState("");
+  const signModel = signModels[signSet] ?? null;
+  const signRef = useRef<SignModel | null>(null);
+  const segmenter = useRef(new DynamicSegmenter(...SEGMENT_MS.words));
   const [segmenting, setSegmenting] = useState(false);
-  /** Last segment the moving-sign model read, accepted or not. */
-  const [dynLast, setDynLast] = useState<{ label: string | null; best: string; confidence: number; key: number } | null>(null);
+  /** Last movement that was read, accepted or not, with the most likely signs when it was not. */
+  const [dynLast, setDynLast] = useState<{ label: string | null; best: string; confidence: number; key: number; guesses: string[] } | null>(null);
+  /** What the current movement looks like so far. */
+  const [preview, setPreview] = useState<string | null>(null);
+  const previewAt = useRef(0);
   useEffect(() => {
-    loadDynamicModel().then(
+    let live = true;
+    loadSignModel(signSet).then(
       (m) => {
-        Object.assign(LABEL, m.labels);
-        dynRef.current = m;
-        setDynModel(m);
+        if (!live) return;
+        setSignModels((all) => ({ ...all, [signSet]: m }));
+        setSignError("");
       },
-      (e: Error) => setDynError(e.message),
+      (e: Error) => live && setSignError(e.message),
     );
-  }, []);
+    return () => {
+      live = false;
+    };
+  }, [signSet]);
+  useEffect(() => {
+    signRef.current = signModel;
+  }, [signModel]);
   // signs the user taught on this device
   const taught = taughtStore.use();
   const taughtRef = useRef(taught);
   useEffect(() => {
     taughtRef.current = taught;
     for (const t of taught) LABEL[taughtId(t.word)] = t.word;
+  }, [taught]);
+  // the older model compares recordings of taught signs; it is only loaded when there are any
+  const dynRef = useRef<DynamicModel | null>(null);
+  useEffect(() => {
+    if (taught.length && !dynRef.current) loadDynamicModel().then((m) => (dynRef.current = m), () => {});
   }, [taught]);
   const teachRef = useRef<{ word: string; takes: Float32Array[] } | null>(null);
   const [teaching, setTeaching] = useState<{ word: string; count: number } | null>(null);
@@ -214,20 +231,12 @@ export function SignToText() {
   const [missedLabel, setMissedLabel] = useState("");
   const speechOk = useSpeechSupported();
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  // where the hands were recently (normalised), used to crop frames sent to AI
-  const recentBox = useRef<{ box: Box | null; at: number }>({ box: null, at: 0 });
-  const getBox = useCallback(() => recentBox.current.box, []);
-  const capture = useFrameCapture(videoRef, getBox);
-  const { ready: aiReady, settings: aiSettings } = useAiReady();
-  const [aiResult, setAiResult] = useState<AiRecognition | null>(null);
-  const [aiError, setAiError] = useState("");
 
   // at ~25 fps a clear sign is accepted after 4 frames (about 0.15 s), an unsteady one after 8 (about 0.3 s)
   const stabiliser = useRef(new Stabiliser(8, 6, 0.65));
   const smoothers = useRef({ image: new LandmarkSmoother(), world: new LandmarkSmoother(), handedness: "" });
   // hand presence, debounced so a single dropped frame does not beep
   const handPresent = useRef({ on: false, streak: 0 });
-  const [aiUnsure, setAiUnsure] = useState<AiRecognition | null>(null);
   const lastShown = useRef<string | null>(null);
   const keyRef = useRef(1);
   const settings = useRef({ reading, mode, threshold, autoSpeak });
@@ -256,9 +265,6 @@ export function SignToText() {
     knnRef.current = knnSet;
   }, [knnSet]);
 
-  // Hands-free AI guesses, for movements the on-device model could not read.
-  const [autoAi, setAutoAi] = useState(true);
-  const autoActive = aiReady && autoAi && cam === "running" && reading === "words";
   const transcriptRef = useRef<string[]>([]);
   useEffect(() => {
     transcriptRef.current = transcript;
@@ -277,24 +283,6 @@ export function SignToText() {
     },
     [],
   );
-
-  // An AI reading is only ever a guess to tap. On labelled ISL clips Gemini was
-  // usually wrong while claiming to be 85-95% sure, so it never writes by itself.
-  const applyAiResult = useCallback((r: AiRecognition) => {
-    setAiError("");
-    if (!r.text) return;
-    setAiUnsure(r);
-    if (settings.current.autoSpeak) cue("unsure");
-  }, []);
-
-  const auto = useAutoSignReader({
-    videoRef,
-    enabled: autoActive,
-    language: aiSettings.language,
-    context: () => transcriptRef.current.slice(-6).join(" "),
-    onResult: applyAiResult,
-    onError: setAiError,
-  });
 
   const onRecognised = useCallback((label: string, confidence: number) => {
     if (settings.current.mode === "isl") {
@@ -320,21 +308,20 @@ export function SignToText() {
       .catch((e: Error) => toast(`History not saved: ${e.message}`, "bad"));
   }, [writeSpelled]);
 
-  /** A moving sign was read on the device: write it as a whole word. */
+  /** A word or sentence was read (or picked from the guesses): write it. */
   const onDynamic = useCallback(
-    (label: string, confidence: number) => {
+    (label: string, confidence: number, picked = false) => {
       const word = LABEL[label] ?? label;
       spell.current = { word: "", kind: null, noHandSince: spell.current.noHandSince };
-      setAiUnsure(null); // guesses about an earlier movement
       setTranscript((t) => [...t, word]);
       if (settings.current.autoSpeak) {
         cue("recognised");
         speak(word, { queue: true });
       }
       const key = keyRef.current++;
-      setRecent((r) => [{ key, id: null, label, confidence, at: new Date(), feedback: "pending" as const, dynamic: true }, ...r].slice(0, 8));
+      setRecent((r) => [{ key, id: null, label, confidence, at: new Date(), feedback: picked ? ("confirmed" as const) : ("pending" as const), dynamic: true }, ...r].slice(0, 8));
       api
-        .logEvent({ event_type: "recognition", predicted_label: label.startsWith("taught:") ? word : label, confidence, classifier: label.startsWith("taught:") ? "taught" : "dynamic" })
+        .logEvent({ event_type: "recognition", predicted_label: label.startsWith("taught:") ? word : label, confidence, classifier: label.startsWith("taught:") ? "taught" : "dynamic", ...(picked ? { corrected_label: label } : {}) })
         .then(({ id }) => setRecent((r) => r.map((e) => (e.key === key ? { ...e, id } : e))))
         .catch((e: Error) => toast(`History not saved: ${e.message}`, "bad"));
     },
@@ -344,10 +331,10 @@ export function SignToText() {
   const onFrame = useCallback(
     (r: FrameResult | null) => {
       if (!r) {
-        auto.reader.feed(null);
         segmenter.current.reset();
         motion.current.speed.reset();
         setSegmenting(false);
+        setPreview(null);
         stabiliser.current.reset();
         smoothers.current.image.reset();
         smoothers.current.world.reset();
@@ -356,12 +343,6 @@ export function SignToText() {
         setState({ kind: "no-hand" });
         setLive(null);
         return;
-      }
-      auto.reader.feed(r);
-      if (r.hands.length) {
-        const now = performance.now();
-        const prev = now - recentBox.current.at < 1500 ? recentBox.current.box : null;
-        recentBox.current = { box: growBox(prev, r.hands), at: now };
       }
       const { reading: what, mode: m, threshold: th } = settings.current;
       const classify = (landmarks: typeof r.hands[number]["landmarks"], world: typeof r.hands[number]["world"], left: boolean) => {
@@ -383,11 +364,12 @@ export function SignToText() {
       mo.at = now;
       const speed = mo.speed.push(now, r.hands, r.aspect);
       if (speed > ISL_MAX_MOTION) mo.movingAt = now;
-      // words: cut the stream into movements and read each one on the device
-      if (what === "words") {
-        const dyn = dynRef.current;
-        const seg = segmenter.current.push({ t: now, hands: r.hands, aspect: r.aspect }, speed, dt);
-        // a clear sign is written at the first short pause; otherwise wait for the segment to end
+      // words and sentences: cut the stream into movements and read each one on the device
+      if (what !== "letters") {
+        const model = signRef.current;
+        const frame: SignFrame = { t: now, hands: r.hands, aspect: r.aspect, body: r.body };
+        const seg = segmenter.current.push(frame, speed, dt);
+        // a clear sign is written at the first short pause; otherwise wait for the movement to end
         const teach = teachRef.current;
         const early = seg || teach ? null : segmenter.current.early(now);
         const read = seg ?? early;
@@ -395,32 +377,36 @@ export function SignToText() {
           // teaching: a finished movement is a recording, not something to read
           if (seg) {
             teach.takes.push(dynamicFeatures(seg));
-            auto.reader.discard();
             if (settings.current.autoSpeak) cue("recognised");
             if (teach.takes.length >= TAKES_WANTED) saveTaught();
             else showTeaching();
           }
         } else if (read) {
-          const mine = dyn && taughtRef.current.length ? matchTaught(dyn, dynamicFeatures(read), taughtRef.current) : null;
+          const mine = what === "words" && dynRef.current && taughtRef.current.length ? matchTaught(dynRef.current, dynamicFeatures(read), taughtRef.current) : null;
           const p = mine?.word
-            ? { label: taughtId(mine.word), best: taughtId(mine.word), confidence: mine.confidence }
-            : dyn
-              ? classifyDynamic(dyn, read, early ? DYN_EARLY_CONFIDENCE : DYN_MIN_CONFIDENCE)
+            ? { label: taughtId(mine.word), best: taughtId(mine.word), confidence: mine.confidence, ranking: [] }
+            : model
+              ? classifySign(model, read, early ? model.early : undefined)
               : null;
-          if (p && (seg || p.label)) setDynLast({ label: p.label, best: p.best, confidence: p.confidence, key: now });
+          if (p && (seg || p.label)) {
+            const guesses = p.label || p.best === SIGN_NONE ? [] : p.ranking.filter((g) => g.label !== SIGN_NONE && g.score >= GUESS_MIN).slice(0, 3).map((g) => g.label);
+            setDynLast({ label: p.label, best: p.best, confidence: p.confidence, key: now, guesses });
+            setPreview(null);
+          }
           if (p?.label) {
             if (early) segmenter.current.reset();
-            auto.reader.discard();
             onDynamic(p.label, p.confidence);
-          } else if (seg) {
-            // nothing was read on the device: ask the AI for a guess about this movement
-            auto.reader.flush();
-          }
+          } else if (seg && settings.current.autoSpeak) cue("unsure");
+        } else if (model && segmenter.current.active && now - previewAt.current >= PREVIEW_MS) {
+          previewAt.current = now;
+          const so = segmenter.current.current();
+          const p = so && classifySign(model, so);
+          setPreview(p && p.best !== SIGN_NONE && p.confidence >= PREVIEW_MIN ? p.best : null);
         }
         setSegmenting(segmenter.current.active);
       }
       const isl = m === "isl" ? islRef.current : null;
-      if (what === "words") {
+      if (what !== "letters") {
         // handshapes passed through while signing a word are not letters
       } else if (isl) {
         // held letters only: a moving hand is a transition, not a letter
@@ -452,7 +438,7 @@ export function SignToText() {
         if (settings.current.autoSpeak) cue(hp.on ? "hand-on" : "hand-off");
       }
       setLive(pred);
-      const s: StableState = what === "words" ? { kind: hand ? "settling" : "no-hand" } : stabiliser.current.push(pred);
+      const s: StableState = what !== "letters" ? { kind: hand ? "settling" : "no-hand" } : stabiliser.current.push(pred);
       // only re-render the result when its meaning changes, so the UI stays calm
       setState((prev) =>
         prev.kind === s.kind && (s.kind !== "recognised" || (prev.kind === "recognised" && prev.label === s.label)) && (s.kind !== "not-recognised" || (prev.kind === "not-recognised" && prev.closest === s.closest && Math.abs(prev.confidence - s.confidence) < 0.05))
@@ -480,7 +466,7 @@ export function SignToText() {
         }
       }
     },
-    [onRecognised, onDynamic, auto.reader, saveTaught, showTeaching],
+    [onRecognised, onDynamic, saveTaught, showTeaching],
   );
 
   const feedback = (entry: Logged, corrected: string) => {
@@ -504,39 +490,6 @@ export function SignToText() {
       })
       .catch((e: Error) => toast(`Correction not saved: ${e.message}`, "bad"));
   };
-
-  const readWithAi = () => {
-    setAiError("");
-    capture
-      .run(async (frames) => {
-        const r = await ai.recognise(frames, aiSettings.language, transcript.slice(-6).join(" "));
-        setAiResult(r.text ? null : r);
-        applyAiResult(r);
-      })
-      .catch((e: Error) => setAiError(e.message));
-  };
-
-  /** The user picked one of the AI's alternative readings: replace the last AI entry. */
-  const chooseAlternative = (alt: string) => {
-    if (!aiResult) return;
-    setTranscript((t) => (aiResult.text && t.at(-1) === aiResult.text ? [...t.slice(0, -1), alt] : [...t, alt]));
-    setAiResult({ ...aiResult, text: alt, alternatives: aiResult.alternatives.filter((a) => a !== alt) });
-    api.logEvent({ event_type: "recognition", predicted_label: aiResult.gloss || aiResult.text, confidence: aiResult.confidence, corrected_label: alt, classifier: "gemini" }).catch(() => {});
-    toast(`Changed to “${alt}”`);
-  };
-
-  /** The user confirmed one reading of a low-confidence AI result: write it down. */
-  const acceptUnsure = useCallback(
-    (text: string) => {
-      if (!aiUnsure) return;
-      setTranscript((t) => [...t, text]);
-      setAiResult({ ...aiUnsure, text });
-      setAiUnsure(null);
-      if (settings.current.autoSpeak) speak(text, { queue: true });
-      api.logEvent({ event_type: "recognition", predicted_label: aiUnsure.gloss || aiUnsure.text, confidence: aiUnsure.confidence, corrected_label: text, classifier: "gemini" }).catch(() => {});
-    },
-    [aiUnsure],
-  );
 
   const copy = async () => {
     try {
@@ -599,7 +552,6 @@ export function SignToText() {
   const clearAll = () => {
     setTranscript([]);
     spell.current = { word: "", kind: null, noHandSince: null };
-    setAiUnsure(null);
     stabiliser.current.reset();
     segmenter.current.reset();
     setDynLast(null);
@@ -608,17 +560,17 @@ export function SignToText() {
   };
 
   const classOptions = mode === "isl" ? ISL_CLASSES.map((c) => ({ id: c, label: islLabel(c) })) : GESTURE_CLASSES;
-  const dynOptions = (dynModel?.classes ?? []).filter((c) => c !== DYN_NONE).map((c) => ({ id: c, label: dynModel?.labels[c] ?? c }));
-  const wordOptions = [...taught.map((t) => ({ id: taughtId(t.word), label: t.word })), ...dynOptions];
+  const signOptions = SIGNS[signSet];
+  const wordOptions = [...(signSet === "words" ? taught.map((t) => ({ id: taughtId(t.word), label: t.word })) : []), ...signOptions];
   const changeReading = (next: Reading) => {
     teachRef.current = null;
     showTeaching();
     setReading(next);
     stabiliser.current.reset();
-    segmenter.current.reset();
-    auto.reader.discard();
+    segmenter.current = new DynamicSegmenter(...SEGMENT_MS[next === "sentences" ? "sentences" : "words"]);
     setSegmenting(false);
-    setAiUnsure(null);
+    setPreview(null);
+    setDynLast(null);
     setLive(null);
     setState({ kind: "no-hand" });
     lastShown.current = null;
@@ -630,28 +582,27 @@ export function SignToText() {
   const stage = stageOf({
     cam,
     reading,
-    model: reading === "words" ? (dynModel ? true : dynError ? false : null) : mode !== "isl" || islModel ? true : null,
+    model: reading !== "letters" ? (signModel ? true : signError ? false : null) : mode !== "isl" || islModel ? true : null,
     hands,
     handsMissing,
     state: state.kind,
     moving: state.kind === "not-recognised" && state.closest === MOVING,
     segmenting,
     outcome: dynLast && dynLast.key !== oldOutcome ? (dynLast.label ? "read" : "not-read") : null,
-    aiReading: auto.state === "reading" || capture.phase === "thinking",
   });
   const highlight = stage === "recognised" ? "ok" : stage === "unsure" ? "warn" : stage === "ready" || stage === "recognising" ? "active" : null;
   const latest = recent[0];
 
-  // Movie-style caption inside the video: the newest words, with a marker while AI reads.
-  const captionWords = transcript.slice(-5).join(" ");
+  // Movie-style caption inside the video: the newest text, with the sign being made in grey.
+  const captionWords = transcript.slice(reading === "sentences" ? -1 : -5).join(" ");
+  const previewText = preview && reading !== "letters" ? (LABEL[preview] ?? preview) : "";
   const subtitle =
-    captionWords || (autoActive && auto.state === "reading") ? (
+    captionWords || previewText ? (
       <>
         {captionWords}
-        {autoActive && auto.state === "reading" && <span className="ml-1.5 inline-block text-white/70 motion-safe:animate-pulse">…</span>}
+        {previewText && <span className="ml-2 text-white/60">{previewText}…</span>}
       </>
     ) : null;
-  const aiShown = autoActive && aiResult && aiResult.text;
 
   const guide =
     state.kind === "no-hand" ? (
@@ -676,25 +627,27 @@ export function SignToText() {
               onChange={changeReading}
               options={[
                 { value: "words", label: "Words" },
+                { value: "sentences", label: "Sentences" },
                 { value: "letters", label: "Letters and numbers" },
               ]}
             />
-            <p className="text-sm text-ink-3">{reading === "words" ? "Make one sign, then pause or drop your hands." : "Hold each letter or number still."}</p>
+            <p className="text-sm text-ink-3">{reading === "words" ? "Make one sign, then pause or drop your hands." : reading === "sentences" ? "Sign the whole sentence, then drop your hands." : "Hold each letter or number still."}</p>
           </div>
           <CameraPanel
             onFrame={onFrame}
             onStatus={setCam}
             onHands={setHands}
-            scanning={(stage === "detecting" || stage === "recognising") && capture.phase === "idle"}
+            scanning={stage === "detecting" || stage === "recognising"}
             highlight={highlight}
             videoRef={videoRef}
             subtitle={subtitle}
-            overlay={capture.phase !== "idle" ? <CaptureOverlay phase={capture.phase} count={capture.count} frame={capture.frame} /> : guide}
+            overlay={guide}
+            readBody={reading !== "letters"}
           />
           <StageStatus
             stage={stage}
             reading={reading}
-            detail={stage === "recognised" ? `Read as “${reading === "words" ? (dynLast?.label ? (LABEL[dynLast.label] ?? dynLast.label) : "") : view.title}” and written to your text.` : undefined}
+            detail={stage === "recognised" ? `Read as “${reading !== "letters" ? (dynLast?.label ? (LABEL[dynLast.label] ?? dynLast.label) : "") : view.title}” and written to your text.` : undefined}
           />
         </div>
 
@@ -775,67 +728,56 @@ export function SignToText() {
             </>
             )}
 
-            {reading === "words" && (
-            <>
-            <div aria-live="polite">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-ink-3">
-                  Moving signs <span className="font-normal">· on device, {dynModel ? `${dynOptions.length} ISL signs` : "not loaded"}</span>
-                </h3>
-                <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${chipTone[!dynModel ? (dynError ? "bad" : "neutral") : cam !== "running" ? "neutral" : segmenting ? "primary" : "ok"]}`}>
-                  {!dynModel ? (dynError ? "Unavailable" : "Loading") : cam !== "running" ? "Waiting for camera" : segmenting ? "Watching…" : "Ready"}
-                </span>
-              </div>
-              {dynLast && cam === "running" ? (
-                dynLast.label ? (
-                  <div key={dynLast.key} className="mt-2 animate-enter">
-                    <p className="font-display text-[2.5rem] font-semibold leading-tight text-ink">{LABEL[dynLast.label] ?? dynLast.label}</p>
-                    <p className="mb-4 mt-1 text-sm text-ink-3">Read on this device when your hands rested</p>
-                    <ConfidenceMeter value={dynLast.confidence} threshold={DYN_MIN_CONFIDENCE} tone="ok" />
-                  </div>
-                ) : (
-                  <p key={dynLast.key} className="mt-2 text-sm text-ink-3 animate-fade">
-                    {dynLast.best === DYN_NONE
-                      ? "That movement did not look like one of the supported moving signs."
-                      : `Not sure: closest was ${LABEL[dynLast.best] ?? dynLast.best} at ${Math.round(dynLast.confidence * 100)}%, so nothing was written.`}
-                  </p>
-                )
-              ) : (
-                <p className="mt-2 text-sm text-ink-3">
-                  {dynError ? `Moving-sign model unavailable: ${dynError}` : "Sign one of the moving signs listed below, then rest or drop your hands. It is read on this device, without internet."}
-                </p>
-              )}
-            </div>
-
-            <div className="mt-5 border-t border-line pt-4" aria-live="polite">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink-3">
-                  <Sparkles aria-hidden="true" size={15} className="text-primary" />
-                  Gemini AI <span className="font-normal">· guesses, {aiSettings.language}</span>
-                </h3>
-                <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${chipTone[!aiReady ? "neutral" : aiError ? "bad" : auto.state === "reading" || auto.state === "recording" ? "primary" : autoActive ? "ok" : "neutral"]}`}>
-                  {!aiReady ? "Not configured" : aiError ? "Unavailable" : !autoActive ? (cam === "running" ? "Off" : "Waiting for camera") : auto.state === "recording" ? "Watching…" : auto.state === "reading" ? "Reading…" : "Ready"}
-                </span>
-              </div>
-              {aiShown ? (
-                <div key={aiResult.text} className="mt-2 animate-enter">
-                  <p className="font-display text-3xl font-semibold leading-tight text-ink">{aiResult.text}</p>
-                  <p className="mt-1 text-sm text-ink-3">
-                    <span className="font-mono">{aiResult.gloss}</span> · chosen by you
-                  </p>
+            {reading !== "letters" && (
+              <div aria-live="polite">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-ink-3">
+                    {reading === "sentences" ? "Sentences" : "Words"} <span className="font-normal">· {signOptions.length} ISL {reading}, read on this device</span>
+                  </h3>
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${chipTone[!signModel ? (signError ? "bad" : "neutral") : cam !== "running" ? "neutral" : segmenting ? "primary" : "ok"]}`}>
+                    {!signModel ? (signError ? "Unavailable" : "Loading") : cam !== "running" ? "Waiting for camera" : segmenting ? "Watching…" : "Ready"}
+                  </span>
                 </div>
-              ) : (
-                <p className="mt-2 text-sm text-ink-3">
-                  {!aiReady
-                    ? "Add a Gemini API key on the server to read signs with movement and whole words."
-                    : aiError
-                      ? `${aiError} On-device results are still written.`
-                      : "Suggests a word when this device cannot read a sign. Tap a suggestion to write it."}
-                </p>
-              )}
-            </div>
-
-            </>
+                {dynLast && cam === "running" ? (
+                  dynLast.label ? (
+                    <div key={dynLast.key} className="mt-2 animate-enter">
+                      <p className="mb-4 font-display text-[2.5rem] font-semibold leading-tight text-ink">{LABEL[dynLast.label] ?? dynLast.label}</p>
+                      <ConfidenceMeter value={dynLast.confidence} threshold={signModel?.threshold ?? 0.4} tone="ok" />
+                    </div>
+                  ) : dynLast.guesses.length ? (
+                    <div key={dynLast.key} className="mt-2 animate-fade">
+                      <p className="text-sm font-semibold text-warn">Not sure enough to write it. Was it:</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {dynLast.guesses.map((g) => (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() => {
+                              onDynamic(g, dynLast.confidence, true);
+                              setDynLast({ ...dynLast, label: g, guesses: [] });
+                            }}
+                            className="min-h-11 rounded-full border border-line-strong bg-surface px-4 text-base font-semibold text-ink hover:border-primary hover:text-primary"
+                          >
+                            {LABEL[g] ?? g}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p key={dynLast.key} className="mt-2 text-sm text-ink-3 animate-fade">
+                      That movement did not look like one of the {signOptions.length} {reading}. Try again with both hands and your shoulders in view.
+                    </p>
+                  )
+                ) : (
+                  <p className="mt-2 text-sm text-ink-3">
+                    {signError
+                      ? `The model could not be loaded: ${signError}`
+                      : reading === "sentences"
+                        ? "Sign one of the sentences listed below without stopping, then drop your hands."
+                        : "Make one of the signs listed below, then pause or drop your hands."}
+                  </p>
+                )}
+              </div>
             )}
 
             {latest && latest.feedback === "pending" && (
@@ -884,15 +826,6 @@ export function SignToText() {
                         {g.label}
                       </option>
                     ))}
-                    {dynOptions.length > 0 && (
-                      <optgroup label="Moving signs">
-                        {dynOptions.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
                   </select>
                   <Button size="sm" onClick={reportMissed} disabled={!missedLabel}>
                     Save
@@ -932,10 +865,10 @@ export function SignToText() {
                   </p>
                 )}
                 {islError && <p className="mt-1.5 text-xs text-bad">ISL model unavailable: {islError}</p>}
-                {dynModel && (
+                {signModel && (
                   <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
-                    Moving signs: a second network trained on {dynOptions.length} ISL signs from two public datasets (IDSLD and INCLUDE).
-                    {dynModel.leaveOneSignerOutAccuracy !== undefined && ` Accuracy on a signer it was not trained on: ${(dynModel.leaveOneSignerOutAccuracy * 100).toFixed(0)}%.`} Used when Words is selected.
+                    {signSet === "sentences" ? "Sentences" : "Words"}: a neural network trained on {signOptions.length} ISL {signSet} from public video datasets.
+                    {signModel.heldOut && ` For people it was not trained on, the right answer came first ${Math.round(signModel.heldOut.top1 * 100)}% of the time and was in the first three ${Math.round(signModel.heldOut.top3 * 100)}% of the time.`}
                   </p>
                 )}
                 <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
@@ -996,11 +929,11 @@ export function SignToText() {
             <TeachSign
               signs={taught}
               teaching={teaching}
-              cameraOn={cam === "running" && Boolean(dynModel)}
+              cameraOn={cam === "running"}
               onStart={(word) => {
                 teachRef.current = { word, takes: [] };
                 segmenter.current.reset();
-                setAiUnsure(null);
+                loadDynamicModel().then((m) => (dynRef.current = m), (e: Error) => toast(e.message, "bad"));
                 showTeaching();
               }}
               onUndo={() => {
@@ -1052,101 +985,6 @@ export function SignToText() {
               </span>
             </p>
           </div>
-          <AiBar what="short bursts of still camera frames, cropped to your hands and face, each time you sign" />
-          {aiReady && (
-            <Panel aria-labelledby="ai-read-h" className="p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 id="ai-read-h" className="flex items-center gap-2 font-semibold text-ink">
-                    <Sparkles aria-hidden="true" size={18} className="text-primary" />
-                    AI guesses for other signs
-                  </h2>
-                  <p className="mt-0.5 text-sm text-ink-3">When this device cannot read a sign, AI suggests what it might be. It is often wrong for {aiSettings.language}, so nothing is written until you tap the right word.</p>
-                </div>
-                {!autoAi && (
-                  <Button variant="primary" size="lg" icon={Sparkles} disabled={cam !== "running" || capture.busy} onClick={readWithAi} className="hidden lg:inline-flex">
-                    {capture.busy ? "Reading…" : "Read with AI"}
-                  </Button>
-                )}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <p role="status" className="flex items-center gap-2 text-sm font-semibold">
-                  <span
-                    aria-hidden="true"
-                    className={`size-2.5 rounded-full ${auto.state === "recording" ? "bg-bad motion-safe:animate-pulse" : auto.state === "reading" ? "bg-primary motion-safe:animate-pulse" : auto.state === "waiting" ? "bg-ok" : "bg-ink-3"}`}
-                  />
-                  <span className="text-ink-2">
-                    {cam !== "running"
-                      ? "Start the camera to begin"
-                      : !autoAi
-                        ? "Automatic reading is off"
-                        : auto.state === "recording"
-                          ? "Watching your sign…"
-                          : auto.state === "reading"
-                            ? "AI is reading…"
-                            : "Ready: start signing"}
-                  </span>
-                </p>
-                <label className="hidden min-h-10 cursor-pointer items-center gap-2 text-sm text-ink-2 lg:flex">
-                  <input type="checkbox" checked={autoAi} onChange={(e) => setAutoAi(e.target.checked)} className="size-4 accent-[var(--primary)]" />
-                  Read automatically
-                </label>
-              </div>
-              {aiError && (
-                <div className="mt-3">
-                  <Notice tone="bad" icon={CircleExclamationPoint} title="AI reading failed">
-                    {aiError}
-                  </Notice>
-                </div>
-              )}
-              {aiUnsure && !capture.busy && (
-                <div className="mt-4 rounded-[var(--radius)] border border-warn/40 bg-warn-soft p-3.5 animate-fade" aria-live="polite">
-                  <p className="text-sm font-semibold text-warn">AI guess, not written yet. Was it:</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {[aiUnsure.text, ...aiUnsure.alternatives].filter((a, i, all) => a && all.indexOf(a) === i).map((a) => (
-                      <button key={a} type="button" onClick={() => acceptUnsure(a)} className="min-h-10 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-primary hover:text-primary">
-                        {a}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-ink-3">Or sign it again, a little slower, with your hand fully in view.</p>
-                </div>
-              )}
-              {aiResult && !capture.busy && (
-                <div className="mt-4 rounded-[var(--radius)] bg-subtle p-3.5 animate-fade" aria-live="polite">
-                  {aiResult.text ? (
-                    <>
-                      <p className="font-display text-3xl font-semibold text-ink">{aiResult.text}</p>
-                      <p className="mt-1 text-sm text-ink-3">
-                        <span className="font-mono">{aiResult.gloss}</span> · chosen by you
-                      </p>
-                      {aiResult.alternatives.length > 0 && (
-                        <div className="mt-3">
-                          <p className="text-sm text-ink-2">Not right? It might be:</p>
-                          <div className="mt-1.5 flex flex-wrap gap-2">
-                            {aiResult.alternatives.map((a) => (
-                              <button key={a} type="button" onClick={() => chooseAlternative(a)} className="min-h-10 rounded-full border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-primary hover:text-primary">
-                                {a}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <p className="font-semibold text-warn">{aiResult.handsVisible ? "No clear sign was read." : "No hands were visible."}</p>
-                  )}
-                  {aiResult.notes && <p className="mt-2 text-sm text-ink-3">{aiResult.notes}</p>}
-                </div>
-              )}
-              {transcript.length > 0 && (
-                <p className="mt-3 text-sm text-ink-3">
-                  <span className="font-semibold text-ink-2">So far: </span>
-                  {transcript.join(" ")}
-                </p>
-              )}
-            </Panel>
-          )}
         </div>
       </div>
 
@@ -1186,23 +1024,24 @@ export function SignToText() {
         </section>
 
         <section aria-labelledby="supported-h" className="lg:col-span-5">
-          {dynOptions.length > 0 && (
-            <>
-              <h2 className="text-xl font-semibold text-ink">Moving signs you can try</h2>
-              <p className="mt-1 text-sm text-ink-3">Read on this device when you finish the movement and rest or drop your hands. One sign at a time.</p>
-              <ul className="mt-3 flex flex-wrap gap-1.5">
-                {dynOptions.map((g) => {
-                  const on = cam === "running" && dynLast?.label === g.id;
-                  return (
-                    <li key={g.id} className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${on ? "border-ok bg-ok-soft text-ok" : "border-line bg-surface text-ink"}`}>
-                      {g.label}
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="mb-8" />
-            </>
-          )}
+          <h2 className="text-xl font-semibold text-ink">{signSet === "sentences" ? "Sentences" : "Words"} you can sign</h2>
+          <p className="mt-1 text-sm text-ink-3">
+            The{" "}
+            <a href="/isl-100-words-100-sentences.pdf" target="_blank" rel="noopener" className="font-semibold text-primary underline-offset-2 hover:underline">
+              guide (PDF)
+            </a>{" "}
+            shows how to make each of the {SIGNS.words.length} words and {SIGNS.sentences.length} sentences.
+          </p>
+          <ul className="mb-8 mt-3 flex max-h-[26rem] flex-wrap gap-1.5 overflow-y-auto" tabIndex={0} aria-label={`Supported ${signSet}`}>
+            {signOptions.map((g) => {
+              const on = cam === "running" && dynLast?.label === g.id;
+              return (
+                <li key={g.id} className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${on ? "border-ok bg-ok-soft text-ok" : "border-line bg-surface text-ink"}`}>
+                  {g.label}
+                </li>
+              );
+            })}
+          </ul>
           <h2 id="supported-h" className="text-xl font-semibold text-ink">
             {mode === "isl" ? "Letters and numbers" : "Supported handshapes"}
           </h2>
@@ -1238,12 +1077,8 @@ export function SignToText() {
           </>
           )}
           <div className="mt-5">
-            <Notice title={dynOptions.length ? "A small vocabulary" : mode === "isl" ? "Static signs only" : "Isolated handshapes, not ISL sentences"}>
-              {dynOptions.length
-                ? `On this device: ${mode === "isl" ? "the ISL alphabet and numbers (held still) and " : ""}${dynOptions.length} moving signs, one at a time. For other signs AI can only guess. Continuous signing and facial grammar are not understood.`
-                : mode === "isl"
-                  ? "The on-device model reads still handshapes (letters and numbers). For signs with movement, and whole words, AI can only guess. It does not understand facial grammar."
-                  : "The recogniser matches single static handshapes under tested conditions. It does not understand movement, facial grammar or continuous signing."}
+            <Notice title="A fixed vocabulary">
+              {`It reads ${SIGNS.words.length} words, ${SIGNS.sentences.length} whole sentences, letters and numbers, all on this device. Other signs, facial grammar and free conversation are not understood.`}
             </Notice>
           </div>
         </section>

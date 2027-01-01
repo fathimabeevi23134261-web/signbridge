@@ -67,10 +67,10 @@ export function HelloSigner({ reviewed }: { reviewed: boolean }) {
       <div aria-hidden="true" className="ambient absolute inset-x-[8%] top-[4%] aspect-square animate-float rounded-full bg-[radial-gradient(closest-side,rgb(255_255_255/0.34),rgb(170_150_255/0.18)_60%,transparent)]" />
       <div className="relative aspect-[480/420]">
         {/* eslint-disable-next-line @next/next/no-img-element -- one fixed, already compressed picture */}
-        <img src="/avatar/hero.webp" alt="A 3D character with long red hair raising a hand to sign Hello" width={960} height={840} fetchPriority="high" className={`absolute inset-0 h-full w-full transition-opacity duration-300 ${showLive ? "opacity-0" : ""}`} />
+        <img src="/avatar/hero.webp" alt="A 3D character with long auburn hair and a navy top raising a hand to sign Hello" width={960} height={840} fetchPriority="high" className={`absolute inset-0 h-full w-full transition-opacity duration-300 ${showLive ? "opacity-0" : ""}`} />
         {run > 0 && (
           <div className={`absolute inset-0 transition-opacity duration-300 ${showLive ? "" : "opacity-0"}`}>
-            <Avatar3D character="hero" pose={resolvePose3d(timeline, time)} trail={null} mirrored={false} preset="front" animateCamera={false} label="A 3D character signing Hello" onError={onError} onReady={onReady} />
+            <Avatar3D pose={resolvePose3d(timeline, time)} trail={null} mirrored={false} preset="portrait" animateCamera={false} label="A 3D character signing Hello" onError={onError} onReady={onReady} />
           </div>
         )}
       </div>

@@ -35,6 +35,8 @@ export interface Pose3D {
   faceB: FaceState;
   faceMix: number;
   head: HeadKey;
+  /** What the right hand touches, and how fully (0..1 while moving there or away). */
+  touch?: { point: HandPointName; left?: HandPointName; amount: number };
 }
 
 interface KeyHand {
@@ -44,6 +46,7 @@ interface KeyHand {
 interface Key3D {
   right: KeyHand;
   left: KeyHand | null;
+  contact?: SignContact;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -145,6 +148,7 @@ export function keys3d(tl: CompiledTimeline): Key3D[] {
       for (const i of inClip.filter((n) => sameKey(tl.keys[n].right, tl.keys[at].right))) {
         const place = solveContact(out[i].right, out[i].left, c);
         out[i].right.place = place;
+        out[i].contact = c;
         solved.push({ i, place });
       }
     }
@@ -201,6 +205,8 @@ export function resolvePose3d(tl: CompiledTimeline, t: number): Pose3D {
   const kb = k3[j];
   const avatar = a.view === "avatar";
   const right = blendHand(ka.right, kb.right, p);
+  const c = p < 0.5 ? (ka.contact ?? kb.contact) : (kb.contact ?? ka.contact);
+  const amount = (ka.contact ? 1 - p : 0) + (kb.contact ? p : 0);
   const left = ka.left && kb.left ? blendHand(ka.left, kb.left, p) : null;
   return {
     view: a.view,
@@ -210,6 +216,7 @@ export function resolvePose3d(tl: CompiledTimeline, t: number): Pose3D {
     faceB: b.face,
     faceMix: smoothstep(0.2, 0.8, p),
     head: { rot: lerp(a.head.rot, b.head.rot, p), dx: lerp(a.head.dx, b.head.dx, p), dy: lerp(a.head.dy, b.head.dy, p) },
+    ...(c && avatar ? { touch: { point: c.right, left: "left" in c.target ? c.target.left : undefined, amount } } : {}),
   };
 }
 

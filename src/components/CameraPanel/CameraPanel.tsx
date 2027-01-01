@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { HandLandmarker } from "@mediapipe/tasks-vision";
+import type { HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 import { Camera, CameraOff, Eye, EyeOff, FlipHorizontal2, Hand, LoaderCircle, ShieldCheck, SwitchCamera, TriangleExclamationPoint } from "lucide-react";
 import { HAND_CONNECTIONS } from "@/features/recognition/connections";
-import { loadHandLandmarker } from "@/features/recognition/landmarker";
+import { loadHandLandmarker, loadPoseLandmarker } from "@/features/recognition/landmarker";
 import type { Pt3 } from "@/features/recognition/features";
 import { Button } from "@/components/ui/primitives";
 
@@ -20,10 +20,14 @@ export interface FrameResult {
   hands: DetectedHand[];
   aspect: number;
   inferenceMs: number;
+  /** Nose, left and right shoulder, on the frames where the body was read. */
+  body?: { x: number; y: number }[] | null;
 }
 
 export type CameraStatus = "idle" | "requesting" | "loading-model" | "running" | "denied" | "no-camera" | "in-use" | "unsupported" | "error";
 
+/** The shoulders hardly move while signing, so reading them now and then is enough. */
+const BODY_INTERVAL_MS = 500;
 const SAMPLE_INTERVAL_MS = 40; // up to ~25 processed frames per second: a clear sign settles in a few frames
 
 // Frames are read from the <video> element in memory, passed to the local
@@ -37,6 +41,7 @@ export function CameraPanel({
   overlay,
   subtitle,
   videoRef: externalVideoRef,
+  readBody = false,
 }: {
   onFrame: (r: FrameResult | null) => void;
   onStatus?: (s: CameraStatus) => void;
@@ -51,6 +56,8 @@ export function CameraPanel({
   subtitle?: ReactNode;
   /** Receives the <video> element, so a parent can grab still frames (AI features). */
   videoRef?: RefObject<HTMLVideoElement | null>;
+  /** Also find the nose and shoulders. */
+  readBody?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   // "user" = front (selfie) camera; "environment" = back camera, for pointing the phone at a signer
@@ -62,6 +69,7 @@ export function CameraPanel({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const onFrameRef = useRef(onFrame);
   const showLandmarksRef = useRef(true);
+  const readBodyRef = useRef(readBody);
   // `active` is the user's intent; the effect below owns the stream.
   const [active, setActive] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -78,7 +86,8 @@ export function CameraPanel({
     onFrameRef.current = onFrame;
     onStatusRef.current = onStatus;
     onHandsRef.current = onHands;
-  }, [onFrame, onStatus, onHands]);
+    readBodyRef.current = readBody;
+  }, [onFrame, onStatus, onHands, readBody]);
   useEffect(() => {
     showLandmarksRef.current = showLandmarks;
     if (!showLandmarks) {
@@ -158,6 +167,9 @@ export function CameraPanel({
       if (cancelled) return;
       setStatus("running");
 
+      let pose: PoseLandmarker | null = null;
+      let poseAsked = false;
+      let bodyAt = 0;
       let last = 0;
       let frames = 0;
       let msSum = 0;
@@ -171,6 +183,19 @@ export function CameraPanel({
         last = now;
         const t0 = performance.now();
         const res = landmarker.detectForVideo(video, now);
+        let body: FrameResult["body"] = null;
+        if (readBodyRef.current) {
+          if (!poseAsked) {
+            poseAsked = true;
+            // signs are still read without it, only less surely
+            loadPoseLandmarker().then((p) => (pose = p), () => {});
+          }
+          if (pose && now - bodyAt >= BODY_INTERVAL_MS) {
+            bodyAt = now;
+            const p = pose.detectForVideo(video, now).landmarks[0];
+            if (p) body = [p[0], p[11], p[12]];
+          }
+        }
         const ms = performance.now() - t0;
         const aspect = video.videoWidth / (video.videoHeight || 1);
         const hands: DetectedHand[] = res.landmarks.map((lm, i) => ({
@@ -180,7 +205,7 @@ export function CameraPanel({
           score: res.handedness[i]?.[0]?.score ?? 0,
         }));
         if (showLandmarksRef.current) draw(canvas, video, hands);
-        onFrameRef.current({ hands, aspect, inferenceMs: ms });
+        onFrameRef.current({ hands, aspect, inferenceMs: ms, body });
         differs = hands.length === shown ? 0 : differs + 1;
         if (differs >= 3) {
           shown = hands.length;
@@ -358,9 +383,17 @@ function CameraEmptyState({ status, errorText, onStart }: { status: CameraStatus
   return (
     <div className="absolute inset-0 flex items-center justify-center p-6 text-center animate-fade">
       <div className="max-w-sm">
+        {status === "idle" ? (
+          // the signer's face, cut from the picture on the home page
+          <span className="relative mx-auto mb-4 block size-28 overflow-hidden rounded-full brand-fill">
+            {/* eslint-disable-next-line @next/next/no-img-element -- one fixed, already compressed picture */}
+            <img src="/avatar/hero.webp" alt="" width={960} height={840} className="absolute -left-[130px] -top-[34px] w-[300px] max-w-none" />
+          </span>
+        ) : (
         <span className={`mx-auto mb-4 flex size-20 items-center justify-center rounded-[28px] ${isError ? "bg-[#4a1830] text-[#ffb3be]" : "brand-fill"}`}>
           <Icon aria-hidden="true" size={32} strokeWidth={1.6} className={status === "requesting" ? "animate-spin motion-reduce:animate-none" : ""} />
         </span>
+        )}
         <p className="font-display text-lg font-semibold text-white">{c.title}</p>
         <p className="mt-1.5 text-sm leading-relaxed text-night-ink-2">{c.body}</p>
         {status !== "requesting" && (

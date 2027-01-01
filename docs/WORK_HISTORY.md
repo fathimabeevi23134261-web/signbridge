@@ -2,7 +2,7 @@
 
 A record of how this prototype was built and changed, the decisions taken along the way, and what is still left to verify.
 
-Last updated: 30 December 2026
+Last updated: 31 December 2026
 
 ---
 
@@ -475,9 +475,59 @@ A modern, premium look for every page, with animation, lessons, achievements and
 
 ---
 
+## 4s. Phase 15: new signer on every page, signs guide and training, 31 Dec 2026 (training in progress)
+
+Nothing from this phase is committed or pushed. The working tree also holds earlier uncommitted changes to camera reading (`stage.ts`, `landmarker.ts`, `SignToText.tsx`, the `sign-*.ts` files and the dataset scripts). Do not push until the word and sentence models exist: the new camera code needs them.
+
+### Requested
+Train the word and sentence data; use the home page signer in Text to Sign and Sign to Text, with a more realistic and professional face; make a PDF of the sentences, words and actions that work.
+
+### Signer: done
+- The home page character now plays every sign in Text to Sign, Vocabulary and Practice, and appears in Sign to Text while the camera is off.
+- `scripts/build-hero.mjs` builds `public/avatar/hero.glb`, including the improved face. `src/animation/three/retarget.ts` moves the signs onto the character. `HeroRig.ts` handles expressions, hand contacts, close-ups and the first-person view.
+- All sign pictures in `public/avatar/signs/` were rendered again.
+- Fixed: hands missed their contact points because the solver assumed the old arm lengths. It now uses the character's own lengths, and all 7 measured contacts are exact.
+
+### Signs guide: done
+`docs/SignBridge-signs-guide.pdf` (15 pages): 31 sentences, 31 words and numbers with their actions, and the 35 letter and number handshapes. All 31 sentences were run through the app's parser and timeline code: every word was found and every sign plays to the end. They were not played one by one in the browser. No sign has been reviewed by an ISL expert.
+
+### Training: not finished
+- No model is saved. `public/models/isl-words.json` and `isl-sentences.json` do not exist, so **reading words and sentences by camera does not work yet**. Letters and numbers still work.
+- Hand positions are extracted for 1,642 word clips in `datasets/lm-words.json`.
+- First word test: 137 words plus "no sign", 1,912 clips, on people left out of training.
+
+| Result | Score |
+|---|---|
+| Right on the first guess | 49.0% |
+| Right word in the first three | 67.8% |
+| Threshold 0.4: written right / wrong | 27.4% / 5.6% |
+| Threshold 0.4: fidgeting read as a sign | 13.3% |
+
+- 24 words were never read right, for example friend, time, husband, we and hot.
+- A second test, of the 64 words that scored 50% or better, was stopped after 1 of 5 rounds because the PC ran out of memory. The sentence test has not started. The second word score will be slightly optimistic, because those words were chosen with the same test data.
+- Local files, not in git: `datasets/training-notes/` (`words-all.txt`, `words-strong.txt`, `cv-words.log`) and `datasets/rows-words.json`.
+
+### Next steps
+1. Free some memory and stop the app, then make `scripts/train-signs.mjs` save after each round so a stop loses less work.
+2. Test the 64 stronger words, then the sentences (`--classes all`). Run one job at a time with `--jobs 1`. `TFJS_DIR` must point to a folder with TensorFlow.js installed.
+3. Decide the word and sentence lists. The tests require exactly 100 of each, so a shorter, more reliable list means changing them.
+4. Fill in `src/features/recognition/sign-vocabulary.json`, train and save both models, run all tests, rebuild, and restart the app.
+5. Write `docs/SIGN_MODEL.md`: the README links to it, but it does not exist.
+
+### Checks
+| Check | Result |
+|---|---|
+| `npx tsc --noEmit` | Pass |
+| `npx eslint` on the changed files | Pass |
+| `npm run build` | Pass |
+| `npm test` | 192 of 193 passed. The failing file, `tests/sign-model.test.ts`, was then fixed (a missing JSON import attribute), but its model checks cannot run until the models exist. The full suite has not been run again |
+| Phone, live webcam | Not tested |
+
+---
+
 ## 5. Verification results (latest)
 
-As of Phase 9, 29 December 2026:
+As of Phase 9, 29 December 2026 (newer checks are in Phase 15):
 
 | Check | Result |
 |---|---|

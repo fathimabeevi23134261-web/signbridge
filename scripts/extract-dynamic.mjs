@@ -13,6 +13,9 @@
 //
 // INCLUDE videos (scripts/download-include.mjs) can be read as they are:
 //   node scripts/extract-dynamic.mjs --gpu --all --videos datasets/include --out datasets/include-landmarks.json --source "INCLUDE (AI4Bharat), CC BY 4.0"
+//
+// --images reads folders of still frames, <videos>/<sentence>/<take>/<frame>.jpg, as one
+// clip per take (scripts/download-isl-frames.mjs); --per N keeps N clips per sign and signer.
 
 import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
@@ -36,20 +39,38 @@ const PAGES = Number(opt("pages", 2)); // headless browsers working in parallel 
 // "some other movement" examples, so two takes per signer are enough.
 const WORDS = opt("words", "Good Morning,Hello,Hug,Thank you,What_is_your_name,Wrong").split(",");
 const OTHER_TAKES = Number(opt("other-takes", 2));
+const POSE = args.includes("--pose"); // also read the nose and shoulders, twice a second as the app does
 const ALL = args.includes("--all"); // every clip of every folder
+const FOLDERS = opt("folders", "").split(",").filter(Boolean); // only these signs
 const SOURCE = opt("source", "Indian Dynamic Sign Language Dataset (Kaggle: pratikshadewarde/indian-dynamic-sign-language-dataset), base videos only");
+
+const IMAGES = args.includes("--images");
+const PER = Number(opt("per", Infinity));
+const HEAD = Number(opt("limit", Infinity)); // stop after this many clips (to measure speed)
 
 const videos = [];
 for (const cls of readdirSync(VIDEOS).sort()) {
   const dir = join(VIDEOS, cls);
-  if (!statSync(dir).isDirectory()) continue;
+  if (!statSync(dir).isDirectory() || (FOLDERS.length && !FOLDERS.includes(cls))) continue;
+  if (IMAGES) {
+    for (const take of readdirSync(dir).sort()) {
+      if (take.endsWith(".part")) continue;
+      const images = readdirSync(join(dir, take)).filter((n) => /\.(jpe?g|png)$/i.test(n)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      const signer = take.match(/^([sg]\d+)_/)?.[1] ?? `s${take}`;
+      if (images.length) videos.push({ id: videos.length, label: cls, signer, file: take, path: join(dir, take), images });
+    }
+    continue;
+  }
+  const kept = {};
   for (const f of readdirSync(dir).sort()) {
     if (![".mp4", ".mov"].includes(extname(f).toLowerCase())) continue;
     if (!ALL && !WORDS.includes(cls) && Number(f.match(/_(\d+)\.mp4$/i)?.[1] ?? 1) > OTHER_TAKES) continue;
     const signer = f.match(/^([sg]\d+)_/)?.[1] ?? "unknown";
+    if ((kept[signer] = (kept[signer] ?? 0) + 1) > PER) continue;
     videos.push({ id: videos.length, label: cls, signer, file: f.replace(/\.(mp4|mov)$/i, ""), path: join(dir, f) });
   }
 }
+if (videos.length > HEAD) videos.length = HEAD;
 if (!videos.length) {
   console.error(`no videos found under ${VIDEOS}`);
   process.exit(1);
@@ -57,7 +78,7 @@ if (!videos.length) {
 console.log(`${videos.length} clips at ${FPS} fps`);
 
 const PAGE = `<!doctype html><meta charset="utf-8"><body><video id="v" muted playsinline></video><script type="module">
-import { FilesetResolver, HandLandmarker } from "/tasks-vision/vision_bundle.mjs";
+import { FilesetResolver, HandLandmarker, PoseLandmarker } from "/tasks-vision/vision_bundle.mjs";
 const FPS = ${FPS};
 const worker = Number(new URLSearchParams(location.search).get("w") ?? 0);
 const list = (await (await fetch("/list")).json()).filter((_, i) => i % ${PAGES} === worker);
@@ -75,43 +96,60 @@ const makeLandmarker = () => HandLandmarker.createFromOptions(fileset, {
   runningMode: "VIDEO", numHands: 2,
   minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
 });
+const makePose = () => ${POSE} ? PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: "/mediapipe/models/pose_landmarker_lite.task", delegate: "${GPU ? "GPU" : "CPU"}" }, runningMode: "VIDEO", numPoses: 1 }) : null;
 let lm = await makeLandmarker();
+let pose = await makePose();
 let clock = 0;
 setInterval(() => fetch("/list").catch(() => window.close()), 5000);
 for (const item of list) {
   for (let attempt = 1; attempt <= 2; attempt++) try {
-    v.src = "/video/" + item.id;
-    await once(v, "loadeddata");
+    if (!item.images) {
+      v.src = "/video/" + item.id;
+      await once(v, "loadeddata");
+    }
     // Step through the clip by seeking to the middle of every frame: no frame
     // is skipped, and the speed is limited by the CPU, not by playback time.
     const frames = [];
     let seekMs = 0;
     let detectMs = 0;
     const base = clock + 10000;
-    const count = Math.max(1, Math.floor(v.duration * FPS + 0.01));
+    const count = item.images || Math.max(1, Math.floor(v.duration * FPS + 0.01));
+    let pic = v;
+    // the next image is fetched while this one is read
+    const load = async (i) => (i < count ? createImageBitmap(await (await fetch("/image/" + item.id + "/" + i)).blob()) : null);
+    let next = item.images ? load(0) : null;
     for (let i = 0; i < count; i++) {
       const t0 = performance.now();
-      const seeked = once(v, "seeked");
-      v.currentTime = Math.min(v.duration - 0.001, (i + 0.5) / FPS);
-      await seeked;
+      if (item.images) {
+        if (pic !== v) pic.close();
+        pic = await next;
+        next = load(i + 1);
+      } else {
+        const seeked = once(v, "seeked");
+        v.currentTime = Math.min(v.duration - 0.001, (i + 0.5) / FPS);
+        await seeked;
+      }
       const t1 = performance.now();
       clock = base + Math.round((i * 1000) / FPS);
-      const res = lm.detectForVideo(v, clock);
+      const res = lm.detectForVideo(pic, clock);
+      const body = pose && i % Math.round(FPS / 2) === 0 ? pose.detectForVideo(pic, clock).landmarks[0] : null;
       seekMs += t1 - t0;
       detectMs += performance.now() - t1;
-      frames.push({ t: r4(i / FPS), hands: res.landmarks.map((pts, k) => ({
+      frames.push({ t: r4(i / FPS), ...(body ? { b: [0, 11, 12].flatMap((k) => [r4(body[k].x), r4(body[k].y)]) } : {}), hands: res.landmarks.map((pts, k) => ({
         h: res.handedness[k]?.[0]?.categoryName ?? "Right",
         s: r4(res.handedness[k]?.[0]?.score ?? 0),
         p: pts.flatMap((q) => [r4(q.x), r4(q.y), r4(q.z)]),
       })) });
     }
-    clock = base + Math.round(v.duration * 1000);
-    await fetch("/result", { method: "POST", body: JSON.stringify({ id: item.id, width: v.videoWidth, height: v.videoHeight, duration: v.duration, seekMs, detectMs, frames }) });
+    clock = base + Math.round((count * 1000) / FPS);
+    await fetch("/result", { method: "POST", body: JSON.stringify({ id: item.id, width: pic.videoWidth ?? pic.width, height: pic.videoHeight ?? pic.height, duration: item.images ? count / FPS : v.duration, seekMs, detectMs, frames }) });
     break;
   } catch (e) {
     // after an error the landmarker rejects every later frame, so start a new one
     try { lm.close(); } catch {}
+    try { pose?.close(); } catch {}
     lm = await makeLandmarker();
+    pose = await makePose();
     clock = 0;
     await fetch("/log", { method: "POST", body: "retry " + item.id + ": " + String(e?.message ?? e).slice(0, 300) });
     if (attempt === 2) await fetch("/result", { method: "POST", body: JSON.stringify({ id: item.id, error: String(e?.message ?? e) }) });
@@ -196,8 +234,12 @@ function finish() {
 const server = createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/") return res.writeHead(200, { "Content-Type": "text/html" }).end(PAGE);
-  if (url.pathname === "/list") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(videos.filter((v) => !results.has(v.id)).map(({ id }) => ({ id }))));
+  if (url.pathname === "/list") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(videos.filter((v) => !results.has(v.id)).map(({ id, images }) => ({ id, images: images?.length }))));
   if (url.pathname.startsWith("/video/")) return sendFile(req, res, videos[Number(url.pathname.slice(7))]?.path ?? "");
+  if (url.pathname.startsWith("/image/")) {
+    const [id, i] = url.pathname.slice(7).split("/").map(Number);
+    return sendFile(req, res, join(videos[id].path, videos[id].images[i]));
+  }
   if (url.pathname.startsWith("/tasks-vision/")) return sendFile(req, res, join(root, "node_modules/@mediapipe/tasks-vision", url.pathname.slice(14).replace(/\.\./g, "")));
   if (url.pathname.startsWith("/mediapipe/")) return sendFile(req, res, join(root, "public", url.pathname.replace(/\.\./g, "")));
   if (req.method === "POST") {

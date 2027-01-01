@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { stageOf, stepsDone, type StageInput } from "@/features/recognition/stage";
 
-const base: StageInput = { cam: "running", reading: "words", model: true, hands: 1, handsMissing: false, state: "settling", moving: false, segmenting: false, outcome: null, aiReading: false };
+const base: StageInput = { cam: "running", reading: "words", model: true, hands: 1, handsMissing: false, state: "settling", moving: false, segmenting: false, outcome: null };
 const at = (o: Partial<StageInput>) => stageOf({ ...base, ...o });
 
 describe("recognition status", () => {
@@ -23,7 +23,8 @@ describe("recognition status", () => {
     assert.equal(at({ segmenting: true, outcome: "read" }), "recognising");
     assert.equal(at({ hands: 0, outcome: "read" }), "recognised");
     assert.equal(at({ outcome: "not-read" }), "unsure");
-    assert.equal(at({ outcome: "not-read", aiReading: true }), "recognising");
+    assert.equal(at({ reading: "sentences", segmenting: true }), "recognising");
+    assert.equal(at({ reading: "sentences", outcome: "read" }), "recognised");
   });
   it("letters: only a stabilised result counts as recognised", () => {
     const l = (o: Partial<StageInput>) => at({ reading: "letters", ...o });

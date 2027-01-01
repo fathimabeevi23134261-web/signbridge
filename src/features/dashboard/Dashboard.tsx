@@ -267,7 +267,7 @@ function LiveStatus() {
   const [files, setFiles] = useState<"checking" | "ok" | "missing">("checking");
   useEffect(() => {
     let live = true;
-    Promise.all(["/models/isl-mlp.json", "/models/isl-dynamic.json", "/mediapipe/models/hand_landmarker.task"].map((u) => fetch(u, { method: "HEAD" }).then((r) => r.ok)))
+    Promise.all(["/models/isl-mlp.json", "/models/isl-words.json", "/models/isl-sentences.json", "/mediapipe/models/hand_landmarker.task"].map((u) => fetch(u, { method: "HEAD" }).then((r) => r.ok)))
       .then((ok) => live && setFiles(ok.every(Boolean) ? "ok" : "missing"))
       .catch(() => live && setFiles("missing"));
     return () => {

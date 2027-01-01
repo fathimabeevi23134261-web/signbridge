@@ -21,6 +21,12 @@ const VIEW: Record<Stage, { icon: LucideIcon; tone: keyof typeof TINT; title: st
   unsure: { icon: CircleQuestionMark, tone: "warn", title: "Not sure about that one", words: "Nothing was written. Try again, a little slower.", letters: "Nothing was written. Adjust your hand and hold it still." },
 };
 
+/** Where signing a sentence needs other advice than signing one word. */
+const SENTENCES: Partial<Record<Stage, string>> = {
+  ready: "Sign one whole sentence without stopping, then drop your hands.",
+  recognised: "Written to your text. Sign the next sentence when you are ready.",
+};
+
 const STEPS: [string, LucideIcon][] = [
   ["Camera", Camera],
   ["Hands", Hand],
@@ -29,7 +35,7 @@ const STEPS: [string, LucideIcon][] = [
 ];
 
 /** Live state of the recognition, straight from the camera, the hand tracker and the models. */
-export function StageStatus({ stage, reading, detail }: { stage: Stage; reading: "words" | "letters"; detail?: string }) {
+export function StageStatus({ stage, reading, detail }: { stage: Stage; reading: "words" | "sentences" | "letters"; detail?: string }) {
   const v = VIEW[stage];
   const done = stepsDone(stage);
   const busy = stage === "starting" || stage === "detecting" || stage === "recognising";
@@ -50,7 +56,7 @@ export function StageStatus({ stage, reading, detail }: { stage: Stage; reading:
               </span>
             )}
           </p>
-          <p className="mt-0.5 text-sm leading-snug text-ink-3">{detail ?? v[reading]}</p>
+          <p className="mt-0.5 text-sm leading-snug text-ink-3">{detail ?? (reading === "sentences" ? (SENTENCES[stage] ?? v.words) : v[reading])}</p>
         </div>
       </div>
       <ol className="flex w-full items-center" aria-label="Steps">

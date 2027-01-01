@@ -21,15 +21,23 @@ for (const file of readdirSync(wasmSrc)) {
 }
 console.log(`[setup-assets] MediaPipe WASM copied to public/mediapipe/wasm`);
 
-if (existsSync(modelPath)) {
-  console.log("[setup-assets] Hand landmarker model already present");
-} else {
-  console.log("[setup-assets] Downloading hand landmarker model (one time)...");
-  const res = await fetch(MODEL_URL);
+// Reads the nose and shoulders (Apache-2.0), for the word and sentence models.
+const POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
+for (const [name, path, url] of [
+  ["hand landmarker", modelPath, MODEL_URL],
+  ["pose landmarker", join(modelDir, "pose_landmarker_lite.task"), POSE_URL],
+]) {
+  if (existsSync(path)) {
+    console.log(`[setup-assets] ${name} model already present`);
+    continue;
+  }
+  console.log(`[setup-assets] Downloading ${name} model (one time)...`);
+  const res = await fetch(url);
   if (!res.ok) {
     console.error(`[setup-assets] Model download failed: HTTP ${res.status}`);
     process.exit(1);
   }
-  writeFileSync(modelPath, Buffer.from(await res.arrayBuffer()));
-  console.log("[setup-assets] Model saved to public/mediapipe/models/hand_landmarker.task");
+  writeFileSync(path, Buffer.from(await res.arrayBuffer()));
+  console.log(`[setup-assets] Model saved to ${path}`);
 }

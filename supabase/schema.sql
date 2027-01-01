@@ -33,13 +33,30 @@ create table if not exists public.ai_signs (
   primary key (language, gloss)
 );
 
+-- Runs of the scheduled tasks. The keys prevent duplicates: one row per task
+-- and time slot, and one running row per task.
+create table if not exists public.job_runs (
+  job_id text not null,
+  scheduled_for timestamptz not null,
+  status text not null check (status in ('running', 'success', 'failed')),
+  started_at timestamptz not null,
+  finished_at timestamptz,
+  duration_ms integer,
+  attempts integer not null default 0,
+  detail text,
+  error text,
+  primary key (job_id, scheduled_for)
+);
+create unique index if not exists idx_job_runs_running on public.job_runs (job_id) where status = 'running';
+
 -- Only the server (secret key) may read or write: row level security is on
 -- with no policies, and the public roles have no rights on these tables.
 alter table public.recognition_history enable row level security;
 alter table public.gesture_samples enable row level security;
 alter table public.ai_signs enable row level security;
-revoke all on public.recognition_history, public.gesture_samples, public.ai_signs from anon, authenticated;
-grant select, insert, update, delete on public.recognition_history, public.gesture_samples, public.ai_signs to service_role;
+alter table public.job_runs enable row level security;
+revoke all on public.recognition_history, public.gesture_samples, public.ai_signs, public.job_runs from anon, authenticated;
+grant select, insert, update, delete on public.recognition_history, public.gesture_samples, public.ai_signs, public.job_runs to service_role;
 grant usage, select on all sequences in schema public to service_role;
 
 notify pgrst, 'reload schema';

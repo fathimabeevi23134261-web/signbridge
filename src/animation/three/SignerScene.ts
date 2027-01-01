@@ -5,24 +5,33 @@ import { HeroRig, loadHero } from "./HeroRig";
 import type { Pose3D } from "./pose3d";
 
 // Imperative three.js renderer for the 3D signer: camera, lights, motion trail
-// and drawing on demand. The characters are in HumanRig.ts (every sign) and
-// HeroRig.ts (the home page greeting).
+// and drawing on demand. The character is in HeroRig.ts; HumanRig.ts
+// is the earlier one.
 
 export type Character = "signer" | "hero";
 const load = (c: Character): Promise<HumanRig | HeroRig> => (c === "hero" ? loadHero().then((m) => new HeroRig(m)) : loadHuman().then((m) => new HumanRig(m)));
 
 export type CameraPreset = "front" | "threeQuarter" | "side" | "signer";
+/** "portrait" is the closer picture on the home page. */
+export type CameraView = CameraPreset | "portrait";
 
-const PRESETS: Record<CameraPreset, { pos: THREE.Vector3; target: THREE.Vector3; fov: number }> = {
+const PRESETS: Record<CameraView, { pos: THREE.Vector3; target: THREE.Vector3; fov: number }> = {
   front: { pos: new THREE.Vector3(0, 240, 880), target: new THREE.Vector3(0, 226, 30), fov: 28 },
   threeQuarter: { pos: new THREE.Vector3(-560, 262, 690), target: new THREE.Vector3(-10, 226, 40), fov: 28 },
   side: { pos: new THREE.Vector3(-860, 250, 180), target: new THREE.Vector3(0, 226, 40), fov: 28 },
   // first person: from the signer's (hidden) eyes looking down into the signing
   // space, so left and right are as the signer sees their own hands
   signer: { pos: new THREE.Vector3(0, 322, 4), target: new THREE.Vector3(0, 160, 64), fov: 52 },
+  portrait: { pos: new THREE.Vector3(-32, 242, 500), target: new THREE.Vector3(-32, 236, 30), fov: 28 },
 };
-/** The hero is framed from the chest up, with room for the waving arm. */
-const HERO_VIEW = { pos: new THREE.Vector3(-32, 242, 500), target: new THREE.Vector3(-32, 236, 30), fov: 28 };
+/** The hero is smaller than the signer the presets above were made for. */
+const HERO_PRESETS: typeof PRESETS = {
+  front: { pos: new THREE.Vector3(0, 218, 690), target: new THREE.Vector3(0, 210, 30), fov: 28 },
+  threeQuarter: { pos: new THREE.Vector3(-420, 240, 540), target: new THREE.Vector3(-8, 210, 30), fov: 28 },
+  side: { pos: new THREE.Vector3(-660, 230, 140), target: new THREE.Vector3(0, 210, 30), fov: 28 },
+  signer: { pos: new THREE.Vector3(0, 292, 30), target: new THREE.Vector3(0, 150, 92), fov: 60 },
+  portrait: PRESETS.portrait,
+};
 const CLOSEUP_TARGET = new THREE.Vector3(0, 175, 0);
 
 function materials() {
@@ -51,10 +60,10 @@ export class SignerScene {
   private raf = 0;
   private dirty = true;
   private tween: { from: { pos: THREE.Vector3; target: THREE.Vector3; fov: number }; to: { pos: THREE.Vector3; target: THREE.Vector3; fov: number }; t0: number; ms: number } | null = null;
-  private preset: CameraPreset = "front";
+  private preset: CameraView = "front";
   private view: Pose3D["view"] = "avatar";
 
-  constructor(canvas: HTMLCanvasElement, onError: (message: string) => void = () => {}, private character: Character = "signer", onReady: () => void = () => {}) {
+  constructor(canvas: HTMLCanvasElement, onError: (message: string) => void = () => {}, private character: Character = "hero", onReady: () => void = () => {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -115,7 +124,7 @@ export class SignerScene {
     this.controls.minDistance = 160;
     this.controls.maxDistance = 1500;
     // the hero character is only complete from the waist up: no views from below
-    if (character === "hero") this.controls.maxPolarAngle = Math.PI / 2;
+    if (character === "hero") this.controls.maxPolarAngle = Math.PI / 2 + 0.05;
     // OrbitControls sets touch-action:none, which would trap page scrolling on
     // phones; keep vertical swipes for the page, horizontal drags turn the signer
     canvas.style.touchAction = "pan-y";
@@ -179,13 +188,13 @@ export class SignerScene {
     this.invalidate();
   }
 
-  setPreset(preset: CameraPreset, animate = true) {
+  setPreset(preset: CameraView, animate = true) {
     this.preset = preset;
     this.applyPreset(preset, animate);
   }
 
-  private applyPreset(preset: CameraPreset, animate: boolean) {
-    let p = this.character === "hero" ? HERO_VIEW : PRESETS[preset];
+  private applyPreset(preset: CameraView, animate: boolean) {
+    let p = (this.character === "hero" ? HERO_PRESETS : PRESETS)[preset];
     if (this.view === "closeup") {
       // close-up hand: same viewing angles, aimed at the hand, no body to look out from
       const base = preset === "signer" ? PRESETS.front : p;

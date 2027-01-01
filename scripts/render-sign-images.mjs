@@ -1,7 +1,8 @@
 // Draws the pictures used on sign cards with the app's own 3D signer:
 //   public/avatar/signs/<id>.webp       a still from the middle of the sign
 //   public/avatar/signs/<id>-play.webp  a strip of frames, played on hover
-//   public/avatar/hello.webp            the larger still on the dashboard
+//   public/avatar/hello.webp            the larger still on Text to Sign
+//   public/avatar/hero.webp             the closer still on the dashboard
 // and src/animation/sign-images.json, which a test compares with the signs.
 // Run after changing a sign or the signer: node scripts/render-sign-images.mjs
 // Needs Google Chrome (set CHROME to its path if it is not found).
@@ -21,7 +22,6 @@ if (!chrome) throw new Error("Google Chrome was not found. Set CHROME to its pat
 
 const page = `
 import { SignerScene } from "/src/animation/three/SignerScene.ts";
-import { loadHuman } from "/src/animation/three/HumanRig.ts";
 import { resolvePose3d } from "/src/animation/three/pose3d.ts";
 import { compileTimeline } from "/src/animation/timeline.ts";
 import { SIGN_CLIPS } from "/src/animation/timelines/signs.ts";
@@ -31,10 +31,8 @@ const blob = (c, q) => new Promise((r) => c.toBlob(r, "image/webp", q));
 const sheet = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 try {
   const gl = document.createElement("canvas");
-  const s = new SignerScene(gl, (m) => { throw new Error(m); });
+  const s = await new Promise((ok, no) => { const scene = new SignerScene(gl, (m) => no(new Error(m)), "hero", () => ok(scene)); });
   s.renderer.setPixelRatio(1);
-  await loadHuman();
-  await new Promise((r) => setTimeout(r, 200));
   const draw = (tl, t, ctx, x, w, h) => { s.setPose(resolvePose3d(tl, t)); s.renderer.render(s.scene, s.camera); ctx.drawImage(gl, x, 0, w, h); };
   const manifest = {};
   s.resize(W * 1.5, H * 1.5);
@@ -55,6 +53,10 @@ try {
   const tl = compileTimeline([SIGN_CLIPS.find((c) => c.id === "hello")]), hero = sheet(960, 840);
   draw(tl, tl.clips[0].start + (tl.clips[0].end - tl.clips[0].start) * 0.5, hero.getContext("2d"), 0, 960, 840);
   await post("hello.webp", await blob(hero, 0.88));
+  s.setPreset("portrait", false);
+  hero.getContext("2d").clearRect(0, 0, 960, 840);
+  draw(tl, (tl.clips[0].start + tl.clips[0].end) / 2, hero.getContext("2d"), 0, 960, 840);
+  await post("hero.webp", await blob(hero, 0.88));
   await fetch("/done", { method: "POST" });
 } catch (e) { await fetch("/done", { method: "POST", body: String(e.stack || e) }); }`;
 

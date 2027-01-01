@@ -1,9 +1,9 @@
 // User data: history, training samples and AI-generated signs. Kept in
 // Supabase when it is configured, otherwise in the local SQLite database.
 // The curated vocabulary is always local (lib/db.ts).
-import type { HistoryRow, SampleRow } from "@/lib/api-types";
+import type { HistoryRow, JobRun, SampleRow } from "@/lib/api-types";
 import * as local from "@/lib/db";
-import { getDb, jsonError, type AiSignRow } from "@/lib/db";
+import { dbIsTemporary, getDb, jsonError, type AiSignRow } from "@/lib/db";
 import { StoreError, supabase, supabaseAll, supabaseConfigured, toSqlUtc } from "@/lib/supabase";
 
 export type NewEvent = Omit<HistoryRow, "id" | "created_at">;
@@ -152,4 +152,69 @@ export async function touchAiSign(row: AiSignRow): Promise<void> {
 export async function deleteAiSign(language: string, gloss: string): Promise<boolean> {
   if (!supabaseConfigured()) return local.deleteAiSign(getDb(), language, gloss);
   return (await supabase(`ai_signs?${signKey(language, gloss)}&select=gloss`, { method: "DELETE", prefer: "return=representation" })).length > 0;
+}
+
+// ---- Scheduled task runs ---------------------------------------------------------
+// Each installation keeps its own run history: in SQLite on a computer, in
+// Supabase on the hosted site (its disk does not last).
+
+function runsInSupabase(): boolean {
+  if (!dbIsTemporary()) return false;
+  if (!supabaseConfigured()) throw new StoreError("Scheduled tasks on the hosted site need Supabase to store their runs.");
+  return true;
+}
+
+const iso = (t: string) => new Date(t).toISOString();
+const runTimes = (r: JobRun): JobRun => ({ ...r, scheduled_for: iso(r.scheduled_for), started_at: iso(r.started_at), finished_at: r.finished_at && iso(r.finished_at) });
+
+/** Newest runs first, for one task or for all. */
+export async function listRuns(limit: number, jobId?: string): Promise<JobRun[]> {
+  if (runsInSupabase()) {
+    const filter = jobId ? `&job_id=eq.${q(jobId)}` : "";
+    return (await supabaseAll<JobRun>(`job_runs?select=*${filter}&order=scheduled_for.desc,job_id.asc`, limit)).map(runTimes);
+  }
+  return getDb()
+    .prepare("SELECT * FROM job_runs WHERE ?1 IS NULL OR job_id = ?1 ORDER BY scheduled_for DESC, job_id LIMIT ?2")
+    .all(jobId ?? null, limit) as unknown as JobRun[];
+}
+
+/** Reserves one time slot. False when it is already taken, or the task is still running. */
+export async function claimRun(jobId: string, scheduledFor: string, startedAt: string): Promise<boolean> {
+  if (runsInSupabase()) {
+    try {
+      await supabase("job_runs", { method: "POST", body: { job_id: jobId, scheduled_for: scheduledFor, status: "running", started_at: startedAt }, prefer: "return=minimal" });
+      return true;
+    } catch (e) {
+      if (e instanceof StoreError && e.status === 409) return false;
+      throw e;
+    }
+  }
+  const res = getDb().prepare("INSERT OR IGNORE INTO job_runs (job_id, scheduled_for, status, started_at) VALUES (?, ?, 'running', ?)").run(jobId, scheduledFor, startedAt);
+  return Number(res.changes) > 0;
+}
+
+export async function finishRun(r: JobRun): Promise<void> {
+  const { job_id, scheduled_for, status, finished_at, duration_ms, attempts, detail, error } = r;
+  if (runsInSupabase()) {
+    await supabase(`job_runs?job_id=eq.${q(job_id)}&scheduled_for=eq.${q(scheduled_for)}`, { method: "PATCH", body: { status, finished_at, duration_ms, attempts, detail, error }, prefer: "return=minimal" });
+    return;
+  }
+  getDb()
+    .prepare("UPDATE job_runs SET status = ?, finished_at = ?, duration_ms = ?, attempts = ?, detail = ?, error = ? WHERE job_id = ? AND scheduled_for = ?")
+    .run(status, finished_at, duration_ms, attempts, detail, error, job_id, scheduled_for);
+}
+
+/** Closes a run whose server stopped before it finished, so that the task can run again. */
+export async function failStaleRuns(jobId: string, startedBefore: string): Promise<void> {
+  const error = "Interrupted: the server stopped before the task finished.";
+  if (runsInSupabase()) {
+    await supabase(`job_runs?job_id=eq.${q(jobId)}&status=eq.running&started_at=lt.${q(startedBefore)}`, { method: "PATCH", body: { status: "failed", error }, prefer: "return=minimal" });
+    return;
+  }
+  getDb().prepare("UPDATE job_runs SET status = 'failed', error = ? WHERE job_id = ? AND status = 'running' AND started_at < ?").run(error, jobId, startedBefore);
+}
+
+export async function deleteRunsBefore(scheduledBefore: string): Promise<void> {
+  if (runsInSupabase()) await supabase(`job_runs?scheduled_for=lt.${q(scheduledBefore)}&status=neq.running`, { method: "DELETE" });
+  else getDb().prepare("DELETE FROM job_runs WHERE scheduled_for < ? AND status <> 'running'").run(scheduledBefore);
 }

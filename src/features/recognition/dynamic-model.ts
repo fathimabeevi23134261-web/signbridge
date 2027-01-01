@@ -277,8 +277,13 @@ export class DynamicSegmenter {
   private noHandSince: number | null = null;
   private earlyDone = false;
   private readonly maxMs: number;
-  constructor(maxMs = MAX_SEGMENT_MS) {
+  private readonly restMs: number;
+  private readonly earlyMs: number;
+  /** Sentences hold short pauses between signs, so they need a longer rest to count as finished. */
+  constructor(maxMs = MAX_SEGMENT_MS, restMs = REST_MS, earlyMs = EARLY_REST_MS) {
     this.maxMs = maxMs;
+    this.restMs = restMs;
+    this.earlyMs = earlyMs;
   }
 
   reset() {
@@ -297,7 +302,12 @@ export class DynamicSegmenter {
   /** True once the hands of the current segment have been still (or gone) for EARLY_REST_MS. */
   resting(t: number): boolean {
     const since = this.noHandSince ?? this.restSince;
-    return this.seg !== null && since !== null && t - since >= EARLY_REST_MS;
+    return this.seg !== null && since !== null && t - since >= this.earlyMs;
+  }
+
+  /** The movement so far, while it is still going on (for a preview). */
+  current(): DynFrame[] | null {
+    return this.seg && usable(this.seg, this.travel);
   }
 
   /**
@@ -335,7 +345,7 @@ export class DynamicSegmenter {
       this.restSince = speed < REST_SPEED ? (this.restSince ?? t) : null;
     } else this.noHandSince ??= t;
     const length = t - this.seg[0].t;
-    const ended = (this.noHandSince !== null && t - this.noHandSince >= NO_HAND_END_MS) || (this.restSince !== null && t - this.restSince >= REST_MS) || length >= this.maxMs;
+    const ended = (this.noHandSince !== null && t - this.noHandSince >= Math.max(NO_HAND_END_MS, this.earlyMs + 100)) || (this.restSince !== null && t - this.restSince >= this.restMs) || length >= this.maxMs;
     if (!ended) return null;
     const done = this.seg;
     const travel = this.travel;

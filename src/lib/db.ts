@@ -1,6 +1,6 @@
 // Local SQLite storage via Node's built-in `node:sqlite` (no native build step).
 // Server-side only: imported by Route Handlers, never by client components.
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { SIGN_CLIPS } from "@/animation/timelines/signs";
@@ -10,6 +10,7 @@ import type { ReviewInput } from "@/lib/review";
 
 const DATA_DIR = join(process.cwd(), "data");
 const DB_PATH = join(DATA_DIR, "signbridge.db");
+export const BACKUP_DIR = join(DATA_DIR, "backups");
 
 // Base schema (unchanged since the first build, so existing databases match).
 const SCHEMA = `
@@ -300,10 +301,41 @@ export function deleteAiSign(db: DatabaseSync, language: string, gloss: string):
   return Number(db.prepare("DELETE FROM ai_signs WHERE language = ? AND gloss = ?").run(language, gloss).changes) > 0;
 }
 
+// One row per run of a scheduled task (lib/scheduler.ts). The keys prevent
+// duplicates: one row per task and time slot, and one running row per task.
+const JOBS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS job_runs (
+  job_id TEXT NOT NULL,
+  scheduled_for TEXT NOT NULL,
+  status TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  duration_ms INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  detail TEXT,
+  error TEXT,
+  PRIMARY KEY (job_id, scheduled_for)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_job_runs_running ON job_runs(job_id) WHERE status = 'running';
+`;
+
+const BACKUP_PREFIX = "signbridge-scheduled-";
+
+/** Writes a copy of the database and keeps the newest `keep` scheduled copies. Other backups are never touched. */
+export function backupDatabase(db: DatabaseSync, dir: string, keep: number): string {
+  mkdirSync(dir, { recursive: true });
+  const name = `${BACKUP_PREFIX}${new Date().toISOString().replace(/[:.]/g, "-")}.db`;
+  db.exec(`VACUUM INTO '${join(dir, name).replace(/'/g, "''")}'`);
+  const copies = readdirSync(dir).filter((f) => f.startsWith(BACKUP_PREFIX) && f.endsWith(".db")).sort();
+  for (const old of copies.slice(0, -keep)) rmSync(join(dir, old));
+  return name;
+}
+
 /** Creates the base schema, applies migrations and seeds. Safe to run on every start. */
 export function initDatabase(db: DatabaseSync, opts: { backupDir?: string } = {}) {
   db.exec(SCHEMA);
   db.exec(AI_SCHEMA);
+  db.exec(JOBS_SCHEMA);
   const applied = migrate(db, opts);
   seed(db);
   return applied;
@@ -325,9 +357,9 @@ export function getDb(): DatabaseSync {
   }
   if (!globalForDb.__signbridgeDb) {
     mkdirSync(DATA_DIR, { recursive: true });
-    const db = new DatabaseSync(DB_PATH);
+    const db = new DatabaseSync(DB_PATH, { timeout: 5000 });
     db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-    const applied = initDatabase(db, { backupDir: join(DATA_DIR, "backups") });
+    const applied = initDatabase(db, { backupDir: BACKUP_DIR });
     if (applied.length) console.log(`[signbridge] applied database migrations: ${applied.join(", ")}`);
     globalForDb.__signbridgeDb = db;
   }

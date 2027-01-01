@@ -386,9 +386,9 @@ export function defaultDepth(cx: number, cy: number): number {
  * (equal to the target when it is within reach). The elbow hangs down and
  * outward, like a relaxed signer's.
  */
-export function solveArm(shoulder: Vector3, target: Vector3, side: "right" | "left"): { elbow: Vector3; wrist: Vector3 } {
-  const U = ARM.upper;
-  const F = ARM.fore;
+export function solveArm(shoulder: Vector3, target: Vector3, side: "right" | "left", arm = ARM): { elbow: Vector3; wrist: Vector3 } {
+  const U = arm.upper;
+  const F = arm.fore;
   const toT = target.clone().sub(shoulder);
   const raw = toT.length() || 1;
   const d = clamp(raw, Math.abs(U - F) + 1, U + F - 0.01);

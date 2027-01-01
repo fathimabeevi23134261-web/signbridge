@@ -1,14 +1,15 @@
 import type { HistoryRow } from "./api-types";
+import { SIGNS } from "@/features/recognition/sign-loader";
 import { GESTURE_CLASSES } from "@/features/vocabulary/data";
 
 // How saved history rows are worded, on the dashboard and the History page.
 
-const LABEL: Record<string, string> = { ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])), unknown: "Not recognised", none: "Not a supported sign", I_me: "I" };
+const LABEL: Record<string, string> = { ...Object.fromEntries([...SIGNS.words, ...SIGNS.sentences].map((s) => [s.id, s.label])), ...Object.fromEntries(GESTURE_CLASSES.map((g) => [g.id, g.label])), unknown: "Not recognised", none: "Not a supported sign", I_me: "I" };
 
 /** Moving signs are stored by class id, e.g. "What_is_your_name". */
 export const labelOf = (id: string) => LABEL[id] ?? id.replace(/_/g, " ");
 
-const READERS: Record<string, string> = { knn: "kNN", rules: "handshape rules", isl: "letters and numbers", dynamic: "moving signs", taught: "a sign you taught", gemini: "AI guess you chose" };
+const READERS: Record<string, string> = { knn: "kNN", rules: "handshape rules", isl: "letters and numbers", dynamic: "words and sentences", taught: "a sign you taught", gemini: "AI guess you chose" };
 /** Which recogniser read the sign. */
 export const readerOf = (classifier: string | null) => (classifier ? (READERS[classifier] ?? classifier) : null);
 

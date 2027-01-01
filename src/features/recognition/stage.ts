@@ -8,7 +8,7 @@ export type Stage = "inactive" | "starting" | "unavailable" | "detecting" | "no-
 
 export interface StageInput {
   cam: CameraStatus;
-  reading: "words" | "letters";
+  reading: "words" | "sentences" | "letters";
   /** Whether the model for this kind of reading loaded: null while loading. */
   model: boolean | null;
   /** Hands the tracker sees now. */
@@ -23,8 +23,6 @@ export interface StageInput {
   segmenting: boolean;
   /** Words: outcome of a movement that ended a moment ago. */
   outcome: "read" | "not-read" | null;
-  /** AI assist is working on a guess. */
-  aiReading: boolean;
 }
 
 export function stageOf(s: StageInput): Stage {
@@ -32,14 +30,13 @@ export function stageOf(s: StageInput): Stage {
   if (s.cam === "requesting" || s.cam === "loading-model") return "starting";
   if (s.cam !== "running" || s.model === false) return "unavailable";
   if (s.model === null) return "starting";
-  if (s.reading === "words") {
+  if (s.reading !== "letters") {
     if (s.segmenting) return "recognising";
     if (s.outcome === "read") return "recognised";
-    if (s.aiReading) return "recognising";
     if (s.outcome === "not-read") return "unsure";
   }
   if (s.hands === 0) return s.handsMissing ? "no-hand" : "detecting";
-  if (s.reading === "words") return "ready";
+  if (s.reading !== "letters") return "ready";
   if (s.state === "recognised") return "recognised";
   if (s.state === "not-recognised" && !s.moving) return "unsure";
   return s.moving ? "ready" : "recognising";

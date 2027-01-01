@@ -15,7 +15,6 @@ Optional features that need internet and a Gemini API key in `.env.local` (see `
 |---|---|---|
 | Speech to text (push to talk) | Text to Sign, **Speak** | Up to 30 s of microphone audio (16 kHz WAV) |
 | Text to sign for any word | Text to Sign | The typed text. Curated ISL clips are used where they exist; Gemini orders the signs and animates the rest |
-| Guess a sign | Sign to Text, **Words** | Up to 6 still camera frames when the on-device model cannot read a movement (8 with **Read with AI**). The guess is shown to tap and is never written by itself |
 | Learner feedback | **Practice** page | 8 still frames of the attempt and the target sign |
 
 **AI-learned signs.** Each sign Gemini animates is stored in the `ai_signs` table and reused from then on (also offline), so a word is generated once and plays the same way every time. Practice → AI-learned lists them; remove a sign that looks wrong and it is generated again next time. AI-generated signs are labelled *AI-generated · unverified* everywhere. They can be wrong, especially for ISL, where public training data is scarce: confirm them with a fluent signer or the ISLRTC dictionary before teaching them.
@@ -91,6 +90,32 @@ Database tables: `gesture_classes`, `gesture_samples` (landmark feature vectors 
 
 History (including text typed in Text to Sign), landmark samples and AI-generated signs are then stored in Supabase. The vocabulary and its reviews stay in SQLite. Without these settings everything stays local.
 
+### Scheduled tasks
+
+Tasks run on their own while the app runs. No extra package or command is needed. `src/instrumentation.ts` starts the scheduler with the server, and it looks for due tasks once a minute.
+
+| Task | Default | Setting | What it does |
+|---|---|---|---|
+| `storage-check` | `daily 02:00` | `CRON_STORAGE_CHECK` | Checks that the database answers |
+| `database-backup` | `weekly sun 02:30` | `CRON_DATABASE_BACKUP` | Copies `signbridge.db` to `data/backups/` and keeps the newest 4 scheduled copies. Not on the live site |
+| `run-cleanup` | `monthly 1 03:00` | `CRON_RUN_CLEANUP` | Deletes task run records older than 180 days |
+
+**Change a schedule:** set it in `.env.local` and restart the app. Formats: `every 30m`, `every 6h`, `every 2d`, `daily 02:00`, `weekly sun 02:30`, `monthly 1 03:00`, `off`. In shorter months, `monthly 31` runs on the last day. A schedule that cannot be read is logged and its task does not run.
+
+**Missed runs:** if the app was closed at the scheduled time, the latest missed run happens once when it starts. All tasks therefore run on the very first start.
+
+**Failures:** a task is tried up to 3 times, then waits for its next scheduled time. If the server stops during a task, that run is marked as failed and the task is free to run again after 15 minutes.
+
+**Run history:** the `job_runs` table stores the start, duration, status, attempts and error of every run. The server log shows the same with the prefix `[cron]`.
+
+**Test it:** set `CRON_STORAGE_CHECK=every 1m` in `.env.local`, start the app and watch the log for two minutes. To read the stored history:
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');console.table(new DatabaseSync('data/signbridge.db',{readOnly:true}).prepare('SELECT * FROM job_runs ORDER BY started_at DESC LIMIT 20').all())"
+```
+
+**Add a task:** add an entry to `JOBS` in `src/lib/scheduler.ts`. Make it safe to repeat, because a failed attempt is tried again. For the live site, see [Deployment](docs/DEPLOYMENT.md#scheduled-tasks-on-the-live-site).
+
 ## Privacy
 
 - Webcam video is never recorded. Signs you teach are saved as hand positions in your browser. Each frame is read from the `<video>` element, passed to the local model, and dropped.
@@ -110,7 +135,7 @@ History (including text typed in Text to Sign), landmark samples and AI-generate
 | Avatar, hands and all sign animations | Authored for this project | Project's own |
 | Gesture samples | Recorded by the user on the Evaluation page | Project's own |
 
-The two trained recognition models use external datasets: see [the ISL alphabet and number model](docs/DATASET_GUIDE.md) and [moving ISL signs](docs/DYNAMIC_SIGNS.md). The videos and images are not redistributed.
+The trained recognition models use external datasets: see [100 words and 100 sentences](docs/SIGN_MODEL.md), [the ISL alphabet and number model](docs/DATASET_GUIDE.md) and [the older moving-sign model behind Teach a sign](docs/DYNAMIC_SIGNS.md). The videos and images are not redistributed.
 
 ## ISL reference videos\n\nThe Vocabulary page includes official ISLRTC topic videos for greetings and manners, plus a word-specific link to the official ISLRTC dictionary for each entry. See [ISL reference video integration](docs/ISL_REFERENCE_VIDEOS.md). These are learning references, not recognition training data.\n\n## Validation
 

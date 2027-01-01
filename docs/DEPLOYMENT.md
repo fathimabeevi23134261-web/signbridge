@@ -40,8 +40,27 @@ Set in `.env.local` on this computer, and in Vercel > Settings > Environment Var
 | `GEMINI_API_KEY` | AI features |
 | `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS` | Optional: which models to use |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Saving user data |
+| `CRON_SECRET` | Scheduled tasks on the live site |
+| `CRON_STORAGE_CHECK`, `CRON_RUN_CLEANUP` | Optional: change a schedule (formats in the README) |
 
 A new Supabase project also needs `supabase/schema.sql` run once in its SQL Editor.
+
+## Scheduled tasks on the live site
+
+Vercel has no server that stays on, so Vercel Cron calls `/api/cron` once a day (`vercel.json`) and the app runs every task that is due. Set it up once:
+
+1. Run `supabase/schema.sql` again in the Supabase SQL Editor. It adds the `job_runs` table and keeps the existing data.
+2. Add `CRON_SECRET` in Vercel: a random text of at least 16 letters and numbers. Without it, `/api/cron` refuses every request.
+3. Push to `main`. The job then appears in the project's Cron Jobs tab.
+
+To test it, call the address yourself. The reply lists what ran and the latest 20 runs; a second call runs nothing, because every task has already run for its time slot:
+
+```
+curl -H "Authorization: Bearer YOUR_CRON_SECRET" https://signbridgee.vercel.app/api/cron
+```
+
+- Times are in UTC. On Vercel's free plan the call comes at any minute of the hour from 03:00, and only once a day, so `every 6h` still runs once a day there. On a paid plan, change `schedule` in `vercel.json`, for example to `*/15 * * * *`.
+- Vercel does not repeat a failed call. A task that was missed runs with the next call.
 
 ## Differences on the live site
 

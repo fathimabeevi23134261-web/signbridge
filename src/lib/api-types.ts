@@ -93,6 +93,20 @@ export interface SampleRow {
   created_at: string;
 }
 
+/** One run of a scheduled task. Times are ISO 8601 in UTC. */
+export interface JobRun {
+  job_id: string;
+  /** The time slot this run belongs to; it runs at most once per slot. */
+  scheduled_for: string;
+  status: "running" | "success" | "failed";
+  started_at: string;
+  finished_at: string | null;
+  duration_ms: number | null;
+  attempts: number;
+  detail: string | null;
+  error: string | null;
+}
+
 /** Label used for "this was not one of the supported gestures". */
 export const NONE_LABEL = "none";
 /** Label used when the recogniser declined to predict. */

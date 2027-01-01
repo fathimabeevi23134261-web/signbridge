@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { HandLandmarker } from "@mediapipe/tasks-vision";
+import type { HandLandmarker, PoseLandmarker } from "@mediapipe/tasks-vision";
 
 // Loads MediaPipe Hand Landmarker from files served by this app
 // (public/mediapipe/...). Nothing is fetched from a CDN.
@@ -62,4 +62,25 @@ export function loadHandLandmarker(): Promise<HandLandmarker> {
     );
   }
   return pending;
+}
+
+let body: Promise<PoseLandmarker> | null = null;
+
+/** Finds the nose and shoulders, so that the sign models know where on the body a hand is. */
+export function loadPoseLandmarker(): Promise<PoseLandmarker> {
+  body ??= (async () => {
+    const { FilesetResolver, PoseLandmarker } = await import("@mediapipe/tasks-vision");
+    const fileset = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
+    const make = (delegate: "GPU" | "CPU") =>
+      PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: "/mediapipe/models/pose_landmarker_lite.task", delegate }, runningMode: "VIDEO", numPoses: 1 });
+    try {
+      return await make("GPU");
+    } catch {
+      return await make("CPU");
+    }
+  })().catch((e) => {
+    body = null;
+    throw e;
+  });
+  return body;
 }
