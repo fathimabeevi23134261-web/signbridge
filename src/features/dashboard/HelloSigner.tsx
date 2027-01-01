@@ -14,10 +14,14 @@ const timeline = compileTimeline([SIGN_CLIP_MAP.hello]);
 const STILL = (timeline.clips[0].start + timeline.clips[0].end) / 2;
 /** Longest step the sign may advance in one frame. */
 const MAX_STEP_MS = 50;
+/** Lets the page appear before the 3D engine starts to load. */
+const AUTO_START_MS = 600;
+/** How many times the sign plays in a row, when the page opens and on each press of Replay. */
+const PLAYS = 3;
 
 /**
- * A character greeting the visitor with the app's own Hello sign. A picture until Play is pressed:
- * the 3D engine is not loaded for people who only pass through.
+ * A character greeting the visitor with the app's own Hello sign. It signs by itself, PLAYS times,
+ * when the page opens. People who ask for reduced motion see the picture until they press the button.
  */
 export function HelloSigner({ reviewed }: { reviewed: boolean }) {
   const [, , webgl] = useAvatarMode();
@@ -34,6 +38,12 @@ export function HelloSigner({ reviewed }: { reviewed: boolean }) {
   }, []);
 
   useEffect(() => {
+    if (!webgl || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setTimeout(() => setRun((r) => r || 1), AUTO_START_MS);
+    return () => window.clearTimeout(id);
+  }, [webgl]);
+
+  useEffect(() => {
     if (run === 0 || !ready) return;
     let last = 0;
     let t = 0;
@@ -43,8 +53,9 @@ export function HelloSigner({ reviewed }: { reviewed: boolean }) {
       last = now;
       // the first frames draw the character behind the picture
       if (t > 0) setLive(true);
-      const done = t >= timeline.duration;
-      setTime(done ? STILL : t);
+      const done = t >= timeline.duration * PLAYS;
+      // the timeline starts and ends at rest, so the next play follows without a jump
+      setTime(done ? STILL : t % timeline.duration);
       if (!done) raf = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(raf);

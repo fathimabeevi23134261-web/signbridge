@@ -23,6 +23,9 @@ import { api, useResource } from "@/lib/client-api";
 import { rowText } from "@/lib/labels";
 import { HelloSigner } from "./HelloSigner";
 
+/** The colour families of this page, defined in globals.css. */
+type Tone = "blue" | "violet" | "green" | "amber" | "pink" | "teal";
+
 const greeting = (hour: number | null) => (hour === null ? "Welcome" : hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
 /** Shown under "Popular ISL signs" until this app has a history of its own. */
 const STARTERS: SignUse[] = ["hello", "namaste", "thank-you", "please", "help", "yes"].map((id) => ({ id, label: SIGN_CLIP_MAP[id].label, clipId: id, count: 0 }));
@@ -71,24 +74,24 @@ export function Dashboard({ vocabularyLine }: { vocabularyLine: ReactNode }) {
 
       <Stats l={l} />
 
-      <section aria-labelledby="explore-h">
+      <section aria-labelledby="explore-h" data-tone="violet" className="tone-panel">
         <h2 id="explore-h" className="text-2xl font-semibold text-ink">
           Everything in SignBridge
         </h2>
         <ul className="stagger mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Go href="/sign-to-text" icon={Hand} title="Sign to Text" body="Sign to the camera and read letters, numbers and moving signs as text." />
-          <Go href="/text-to-sign" icon={Languages} title="Text to Sign" body="Type or speak, and watch the signer play it as slowly as you like." />
-          <Go href="/practice" icon={GraduationCap} title="Learn ISL" body="Short lessons: watch a sign, try it, and check your hands." />
-          <Go href="/vocabulary" icon={BookOpen} title="Vocabulary" body="Search every sign, save favourites and see references." />
-          <Go href="/history" icon={Clock} title="History" body="Your translations, streak and achievements in one place." />
-          <Go href="/about" icon={Info} title="About" body="How it works, what stays private, and what it cannot do." />
+          <Go tone="violet" href="/sign-to-text" icon={Hand} title="Sign to Text" body="Sign to the camera and read letters, numbers and moving signs as text." />
+          <Go tone="blue" href="/text-to-sign" icon={Languages} title="Text to Sign" body="Type or speak, and watch the signer play it as slowly as you like." />
+          <Go tone="green" href="/practice" icon={GraduationCap} title="Learn ISL" body="Short lessons: watch a sign, try it, and check your hands." />
+          <Go tone="pink" href="/vocabulary" icon={BookOpen} title="Vocabulary" body="Search every sign, save favourites and see references." />
+          <Go tone="amber" href="/history" icon={Clock} title="History" body="Your translations, streak and achievements in one place." />
+          <Go tone="teal" href="/about" icon={Info} title="About" body="How it works, what stays private, and what it cannot do." />
         </ul>
         <p className="mt-5 max-w-[75ch] text-sm leading-relaxed text-ink-3">{vocabularyLine}</p>
       </section>
 
-      <div className="grid gap-x-8 gap-y-12 lg:grid-cols-[1.15fr_1fr]">
+      <div className="grid gap-x-6 gap-y-12 sm:gap-y-14 lg:grid-cols-[1.15fr_1fr]">
         <RecentTranslations l={l} />
-        <section aria-labelledby="progress-h">
+        <section aria-labelledby="progress-h" data-tone="green" className="tone-panel">
           <Heading id="progress-h" href="/practice" link="Open lessons">
             Learning progress
           </Heading>
@@ -111,7 +114,7 @@ export function Dashboard({ vocabularyLine }: { vocabularyLine: ReactNode }) {
         </section>
       </div>
 
-      <section aria-labelledby="popular-h">
+      <section aria-labelledby="popular-h" data-tone="pink" className="tone-panel">
         <Heading id="popular-h" href="/vocabulary" link="See all signs">
           Popular ISL signs
         </Heading>
@@ -141,16 +144,16 @@ export function Dashboard({ vocabularyLine }: { vocabularyLine: ReactNode }) {
         )}
       </section>
 
-      <section aria-labelledby="badges-h">
+      <section aria-labelledby="badges-h" data-tone="amber" className="tone-panel">
         <Heading id="badges-h">Achievements</Heading>
         <div className="mt-5">
           <BadgeList items={l.badges} />
         </div>
       </section>
 
-      <section aria-labelledby="videos-h">
+      <section aria-labelledby="videos-h" data-tone="teal" className="tone-panel">
         <h2 id="videos-h" className="flex items-center gap-2.5 text-2xl font-semibold text-ink">
-          <CirclePlay aria-hidden="true" size={24} className="text-primary" />
+          <CirclePlay aria-hidden="true" size={24} className="text-[var(--tone)]" />
           Official ISL reference videos
         </h2>
         <p className="mt-1.5 max-w-[70ch] text-ink-3">Lessons from the Indian Sign Language Research and Training Centre. They play from YouTube, so they need internet.</p>
@@ -170,7 +173,7 @@ function Heading({ id, href, link, children }: { id: string; href?: string; link
         {children}
       </h2>
       {href && (
-        <Link href={href} className="font-semibold text-primary underline-offset-4 hover:underline">
+        <Link href={href} className="font-semibold text-[var(--tone)] underline-offset-4 hover:underline">
           {link}
         </Link>
       )}
@@ -179,18 +182,18 @@ function Heading({ id, href, link, children }: { id: string; href?: string; link
 }
 
 function Stats({ l }: { l: Learning }) {
-  const items: [string, number, string, LucideIcon, string][] = [
-    ["Translations", l.translations, "in both directions", Languages, "bg-blue-soft text-blue"],
-    ["Signs practised", l.practised, `of ${l.total} in the lessons`, Hand, "bg-primary-soft text-primary"],
-    ["Signs learned", l.learned, "camera check passed", Sparkles, "bg-ok-soft text-ok"],
-    ["Day streak", l.streak, l.best > 1 ? `longest ${l.best} days` : "practise daily to grow it", Flame, "bg-warn-soft text-warn"],
+  const items: [string, number, string, LucideIcon, Tone][] = [
+    ["Translations", l.translations, "in both directions", Languages, "blue"],
+    ["Signs practised", l.practised, `of ${l.total} in the lessons`, Hand, "violet"],
+    ["Signs learned", l.learned, "camera check passed", Sparkles, "green"],
+    ["Day streak", l.streak, l.best > 1 ? `longest ${l.best} days` : "practise daily to grow it", Flame, "amber"],
   ];
   return (
     <section aria-label="Your numbers">
       <dl className="stagger grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {items.map(([label, value, note, I, tint]) => (
-          <div key={label} className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
-            <span className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${tint}`}>
+        {items.map(([label, value, note, I, tone]) => (
+          <div key={label} data-tone={tone} className="tone-card card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5">
+            <span className="tone-icon flex size-12 shrink-0 items-center justify-center rounded-2xl">
               <I aria-hidden="true" size={22} strokeWidth={1.9} />
             </span>
             <div className="min-w-0">
@@ -216,7 +219,7 @@ const when = (r: HistoryRow, today: string | null) => {
 function RecentTranslations({ l }: { l: Learning }) {
   const rows = l.rows.filter((r) => r.event_type === "text_to_sign" || r.predicted_label !== "unknown").slice(0, 6);
   return (
-    <section aria-labelledby="recent-h">
+    <section aria-labelledby="recent-h" data-tone="blue" className="tone-panel">
       <Heading id="recent-h" href="/history" link="Full history">
         Recent translations
       </Heading>
@@ -287,18 +290,18 @@ function LiveStatus() {
   );
 }
 
-function Go({ href, icon: I, title, body }: { href: string; icon: LucideIcon; title: string; body: string }) {
+function Go({ tone, href, icon: I, title, body }: { tone: Tone; href: string; icon: LucideIcon; title: string; body: string }) {
   return (
     <li>
-      <Link href={href} className="group card card-lift flex h-full items-start gap-4 p-5">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary-soft text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-on-primary">
+      <Link href={href} data-tone={tone} className="group card card-lift flex h-full items-start gap-4 p-5">
+        <span className="flex size-12 shrink-0 items-center justify-center tone-icon rounded-2xl transition-transform duration-200 group-hover:scale-105">
           <I aria-hidden="true" size={22} strokeWidth={1.9} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block font-display text-lg font-semibold text-ink">{title}</span>
           <span className="mt-0.5 block text-[0.95rem] leading-snug text-ink-3">{body}</span>
         </span>
-        <ArrowRight aria-hidden="true" size={19} className="mt-1 shrink-0 text-ink-3 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-primary" />
+        <ArrowRight aria-hidden="true" size={19} className="mt-1 shrink-0 text-ink-3 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[var(--tone)]" />
       </Link>
     </li>
   );

@@ -37,6 +37,10 @@
   --warn-soft: #fff0d2;
   --bad: #b02234;
   --bad-soft: #fde6ea;
+  --pink: #a01d62;
+  --pink-soft: #ffe4f1;
+  --teal: #08606e;
+  --teal-soft: #d8f4f7;
   --radius: 12px;
   --shadow-card: 0 1px 2px rgb(24 28 110 / 0.04), 0 10px 28px -14px rgb(24 28 110 / 0.18);
   --shadow-lift: 0 2px 4px rgb(24 28 110 / 0.05), 0 22px 44px -18px rgb(24 28 110 / 0.32);
@@ -73,6 +77,10 @@
   --warn-soft: #3b2a10;
   --bad: #ff9dab;
   --bad-soft: #44182a;
+  --pink: #ff9fce;
+  --pink-soft: #431a3c;
+  --teal: #7fdcea;
+  --teal-soft: #0f3645;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 12px 30px -16px rgb(0 0 0 / 0.6);
   --shadow-lift: 0 2px 4px rgb(0 0 0 / 0.3), 0 22px 44px -18px rgb(0 0 0 / 0.75);
   --glow-1: #2b1c6e;
@@ -291,6 +299,38 @@ dd {
 input,
 textarea {
   caret-color: var(--primary);
+}
+
+/*
+  Colour families for the dashboard. data-tone picks one; --tone is safe for text,
+  --tone-soft is the tint and --tone-fill carries a white icon.
+*/
+[data-tone="blue"] { --tone: var(--blue); --tone-soft: var(--blue-soft); --tone-fill: #2f5be0; }
+[data-tone="violet"] { --tone: var(--primary); --tone-soft: var(--primary-soft); --tone-fill: #6a3fe0; }
+[data-tone="green"] { --tone: var(--ok); --tone-soft: var(--ok-soft); --tone-fill: #12845a; }
+[data-tone="amber"] { --tone: var(--warn); --tone-soft: var(--warn-soft); --tone-fill: #b86e00; }
+[data-tone="pink"] { --tone: var(--pink); --tone-soft: var(--pink-soft); --tone-fill: #cf3a86; }
+[data-tone="teal"] { --tone: var(--teal); --tone-soft: var(--teal-soft); --tone-fill: #0b7f90; }
+
+.tone-panel {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--tone) 16%, transparent);
+  border-radius: 28px;
+  background: var(--tone-soft);
+}
+@media (width >= 40rem) {
+  .tone-panel {
+    padding: 1.75rem;
+  }
+}
+.tone-card {
+  border-color: color-mix(in srgb, var(--tone) 20%, transparent);
+  background: var(--tone-soft);
+}
+.tone-icon {
+  background: var(--tone-fill);
+  color: #ffffff;
 }
 
 /* Staggered entrance: children of .stagger fade up one after another. */
